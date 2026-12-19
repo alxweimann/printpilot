@@ -33,6 +33,17 @@ toggleStep=function(id,index,completed){
  finishing.set(id+":"+index,{completed:completed?1:0,actor_initials:"DEMO",changed_at:""});
  render();
 };
+// The public demo deliberately does NOT call the live finishing API.
+// Capture taps at the board level, independent of regenerated card onclick handlers.
+board.addEventListener("click",function(event){
+ var button=event.target.closest("button.step");
+ if(!button||!board.contains(button))return;
+ event.preventDefault();event.stopPropagation();
+ var id=button.dataset.jobId,index=Number(button.dataset.stepIndex);
+ if(!id||!Number.isInteger(index))return;
+ var current=finishing.get(id+":"+index);
+ toggleStep(id,index,!(current&&current.completed===1));
+},true);
 document.getElementById("notice").textContent="DESIGNVORSCHAU · Erfundene Musteraufträge. Die runden Häkchen lassen sich ausprobieren, Änderungen sind nur temporär im Browser und werden nicht gespeichert.";
 render();
 `;

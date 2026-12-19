@@ -58,3 +58,56 @@ test('USER may change an existing processing step with audit but not unrelated f
  assert.equal(statements[0].bound[4],'MW');
  assert.match(statements[1].sql,/audit_log/);
 });
+
+// Regression from authenticated live test: the comment container is detached when
+// commentsPanel() starts its first fetch. Explicitly carry that node until render.
+test('first opening a job detail paints asynchronously fetched comments without a second render',async()=>{
+ const source=html.split('<script>')[1].split('</script>')[0];
+ const section=source.slice(source.indexOf('function commentsPanel(j)'),source.indexOf('async function postComment'));
+ const dateSource=source.slice(source.indexOf('function stepTime(value)'),source.indexOf('function commentsPanel(j)'));
+ function el(tag,cls,txt=''){
+  return {tag,cls,textContent:txt,children:[],isConnected:false,append(...nodes){this.children.push(...nodes)},replaceChildren(...nodes){this.children=nodes},setAttribute(){}};
+ }
+ let resolveFetch,called=0;
+ const fetch=()=>{called++;return new Promise(resolve=>{resolveFetch=resolve})};
+ // document lookup intentionally returns null while building the detached panel.
+ const document={getElementById:()=>null};
+ const factory=new Function('el','document','fetch',`var detailId="TEST-001",canComment=false,commentCache=new Map(),commentRequestVersions=new Map();${dateSource}\n${section}\nreturn {commentsPanel,loadComments}`);
+ const {commentsPanel}=factory(el,document,fetch);
+ const panel=commentsPanel({id:'TEST-001'}),feed=panel.children[1];
+ assert.equal(called,1);
+ assert.match(feed.children[0].textContent,/werden geladen/);
+ feed.isConnected=true;
+ resolveFetch({ok:true,json:async()=>({comments:[{actor_initials:'AW',created_at:'2026-12-19 22:48:11',message:'Persistierter Testkommentar'}]})});
+ await new Promise(resolve=>setImmediate(resolve));
+ const flatten=node=>[node.textContent,...node.children.flatMap(flatten)].join(' ');
+ assert.match(flatten(feed),/Persistierter Testkommentar/);
+ assert.match(flatten(feed),/23:48/);
+ // Opening again refreshes the cache, preserving the previous display in the meantime.
+ const again=commentsPanel({id:'TEST-001'}).children[1];again.isConnected=true;
+ assert.equal(called,2);assert.match(flatten(again),/Persistierter Testkommentar/);
+ resolveFetch({ok:true,json:async()=>({comments:[{actor_initials:'AW',created_at:'2026-12-19 22:49:11',message:'Aktualisierter Testkommentar'}]})});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(flatten(again),/Aktualisierter Testkommentar/);
+});
+test('finishing timestamps are in German local time including summer time; open circle is empty',()=>{
+ const source=html.split('<script>')[1].split('</script>')[0];
+ const code=source.slice(source.indexOf('function stepTime(value)'),source.indexOf('function commentDate(value)'));
+ const stepTime=new Function(code+'\nreturn stepTime')();
+ assert.equal(stepTime('2026-12-19 22:47:00'),'23:47');
+ assert.equal(stepTime('2026-07-01T10:15:00Z'),'12:15');
+ assert.equal(stepTime('invalid'),'');
+ assert.ok(source.includes('done?"✓":""'));
+});
+test('timeline shows actual due date and separately labeled FIX badge for fixed orders',()=>{
+ const source=html.split('<script>')[1].split('</script>')[0];
+ const code=source.slice(source.indexOf('function timelineBar(j)'),source.indexOf('function showJobDetail(id)'));
+ function el(tag,cls,text=''){return {tag,cls,text,children:[],style:{setProperty(){}},setAttribute(){},append(...nodes){this.children.push(...nodes)}}}
+ const bar=new Function('el','state','tint',code+'\nreturn timelineBar')(el,()=>[],()=>['#fff','#222','Überfällig']);
+ const flatten=node=>[node,...node.children.flatMap(flatten)];
+ const j={id:'TEST',fixed:true,dueDate:'2026-12-18'};
+ const nodes=flatten(bar(j));
+ assert.equal(nodes.find(x=>x.cls==='timeline-job-due').text,'Fällig 18.12. · Überfällig');
+ assert.equal(nodes.find(x=>x.cls==='timeline-job-fix').text,'FIX');
+ assert.ok(!flatten(bar({...j,fixed:false})).some(x=>x.cls==='timeline-job-fix'));
+});

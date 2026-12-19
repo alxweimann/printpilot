@@ -27,6 +27,7 @@ demoJob(151,3,2,"Freigegeben","Aufkleber konturgeschnitten","Musterdesign","300"
 demoJob(152,4,-1,"Problem / Verzögerung","Roll-up 85 × 200","Testfirma","4","Mimaki CJV150",["Konfektionieren"],"Liefertermin prüfen."),
 demoJob(153,4,8,"Fertig","Flyer DIN A5 · 4/4","Beispielbetrieb","2.500","Xerox Iridesse",["Schneiden","Verpacken"])
 ];
+all[1].fixed=true; // fictional FIX example only
 finishing=new Map([
  ["27145:0",{completed:1,actor_initials:"AW",changed_at:"2026-12-19 09:15:00"}],
  ["27149:0",{completed:1,actor_initials:"MW",changed_at:"2026-12-19 10:42:00"}]
@@ -39,9 +40,9 @@ commentCache.set("27145",[
 commentCache.set("27149",[
  {id:"demo-c3",actor_initials:"MW",message:"50 Exemplare bitte ungefalzt lassen.",created_at:"2026-12-19 10:15:00"}
 ]);
-loadComments=function(id){
+loadComments=function(id,providedFeed){
  var items=commentCache.get(String(id))||[];
- var feed=document.getElementById("commentsFeed");
+ var feed=providedFeed||document.getElementById("commentsFeed");
  if(detailId===String(id)&&feed)paintComments(feed,items);
 };
 postComment=async function(id,message){

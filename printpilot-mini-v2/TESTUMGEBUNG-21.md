@@ -39,3 +39,31 @@ Die Modulverwaltung bleibt immer zugänglich. Neue Module müssen explizit in di
 serverseitige Routenzuordnung aufgenommen werden. Keine Anwendung dieser
 Test-Seeds auf bestehende Datenbanken. Echte Kundendaten sind in dieser Phase
 nicht zulässig.
+
+## Authentifizierter Praxistest am 19.12.2026
+
+Mit dem einzigen freigegebenen SUPERADMIN-Konto in der geschützten Umgebung:
+- Timeline: drei Musteraufträge, HINWEIS, Weiterverarbeitung. Schritt abgehakt,
+  nach Seitenreload erhalten, wieder zurückgesetzt. Kommentar gespeichert und
+  nach Modulabschaltung/Wiederfreigabe über API erneut gelesen.
+- Modulverwaltung: alle fünf Module deaktiviert, Null-Modul-Startseite und
+  direkte Seiten/API-Zugriffe abgewiesen, ursprüngliche fünf Schalter wiederhergestellt.
+- Materiallager: Test-Laminat 12 m → 13 m → 12 m; Beleg, Kürzel, Zeit in Historie.
+- Bestellwesen: eindeutig fiktive Position B-830A2787DF0A (1 m) angefordert,
+  freigegeben, intern bestellt und geliefert; Bestellwareneingang automatisch
+  im Lagerjournal. Testgegenbuchung stellt 12 m wieder her.
+  Keine E-Mails/externen Bestellungen; Historie und Musterkommentar bleiben
+  als Prüfnachweis erhalten.
+- Messenger-Oberfläche erreichbar, Nachrichtenzugriff wie vorgesehen gesperrt.
+
+Befund/Korrektur: Der Kommentarabruf erhielt bei erstem Öffnen einen noch
+nicht eingebundenen Feed. Übergabe des konkreten DOM-Knotens und Schutz vor
+veralteten Antworten; Uhrzeit in Weiterverarbeitung konsistent Europe/Berlin;
+sichtbares Lieferdatum und eigenständiges FIX-Zeichen. Regressionstests ergänzen
+die bisherigen 98 Tests.
+
+Code-Update: dedizierter Workflow für 2.1 nur per expliziter Änderung der
+Workflow-Datei auf Entwicklungsbranch (oder manueller Lauf).
+Der Update-Provisioner verifiziert vorher/nachher exakte Worker-/D1-IDs, Marker,
+einzelnen SUPERADMIN und Access-Destination/Policy. Kein Seeding, keine Migration,
+keine Benutzer-/Policyänderung. Bei fehlgeschlagener Nachprüfung Test-Route schließen.

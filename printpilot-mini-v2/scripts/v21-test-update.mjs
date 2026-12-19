@@ -1,0 +1,74 @@
+// Update ONLY the previously verified 2.1 test Worker. Never migrate, seed, or
+// alter the owner/access policies. Fail closed if its exact identity changes.
+import fs from 'node:fs';
+import {spawnSync} from 'node:child_process';
+const W='printpilot-mini-v21-test',D='printpilot-mini-v21-test-d1',HOST=W+'.alex-weimann.workers.dev',MARK='printpilot-mini-v21-test-only-20261219';
+const ID='395b5ff0-a1cc-4b04-b8bb-560672808e02',WORKER='763ba3e39c11497cb2476c4e19a6d69b';
+const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'',access=process.env.CF_PRINTPILOT_ACCESS_TOKEN||'',owner=(process.env.PP21_SUPERADMIN_EMAIL||'').trim().toLowerCase();
+function ensure(value,message){if(!value)throw Error(message)}
+ensure(process.env.GITHUB_REF==='refs/heads/feature/printpilot-mini-v2-1','Wrong branch: no operations');
+ensure(/^[a-f0-9]{32}$/i.test(account)&&token&&access&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(owner),'Missing deployment or owner configuration');
+const root='https://api.cloudflare.com/client/v4/accounts/'+account;
+async function api(path,{credential=token,method='GET',body}={}){
+ const res=await fetch(root+path,{method,headers:{Authorization:'Bearer '+credential,Accept:'application/json','Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const data=await res.json().catch(()=>({}));
+ ensure(res.ok&&data.success,'Cloudflare '+method+' '+path.split('?')[0].replace(/[a-f0-9-]{32,36}/gi,'[id]')+' HTTP '+res.status);
+ return data;
+}
+async function list(path,credential){
+ let all=[];
+ for(let page=1;page<=50;page++){
+  const d=await api(path+(path.includes('?')?'&':'?')+'per_page=100&page='+page,{credential});
+  ensure(Array.isArray(d.result),'List response invalid');all.push(...d.result);
+  const info=d.result_info||{};
+  if(info.total_pages!==undefined? page>=Number(info.total_pages):info.total_count!==undefined?all.length>=Number(info.total_count):d.result.length<100)return all;
+  if(!d.result.length)return all;
+ }
+ throw Error('List pagination limit reached');
+}
+async function verify(){
+ const [worker,db,settings,apps]=await Promise.all([
+  api('/workers/workers/'+WORKER),api('/d1/database/'+ID),api('/workers/scripts/'+W+'/settings'),list('/access/apps',access)
+ ]);
+ const w=worker.result,d=db.result,bindings=settings.result?.bindings;
+ ensure(w?.name===W&&w.id===WORKER&&w.subdomain?.enabled===true&&w.subdomain?.previews_enabled===false,'Exact test worker or route not verified');
+ ensure(d?.name===D&&d.uuid===ID&&d.jurisdiction==='eu','Exact test database not verified');
+ ensure(Array.isArray(bindings)&&bindings.some(b=>b.name==='DB'&&b.type==='d1'&&b.id===ID)&&bindings.some(b=>b.name==='PRINTPILOT_TEST_ENV'&&b.text===MARK),'Binding mismatch');
+ const matches=apps.filter(a=>a.name===W+' - Cloudflare Workers');
+ ensure(matches.length===1,'Test access app missing/ambiguous');
+ const app=(await api('/access/apps/'+matches[0].id,{credential:access})).result;
+ ensure(Array.isArray(app.destinations)&&app.destinations.length===1&&app.destinations[0].type==='worker'&&app.destinations[0].worker_id===WORKER,'Test access destination mismatch');
+ const policies=await list('/access/apps/'+app.id+'/policies',access);
+ ensure(policies.length===1&&policies[0].decision==='allow'&&policies[0].include?.length===1&&policies[0].include[0]?.email?.email?.toLowerCase()===owner&&!policies[0].exclude?.length,'Single-owner policy not verified');
+ const q=(await api('/d1/database/'+ID+'/query',{method:'POST',body:{sql:"SELECT marker,(SELECT count(*) FROM users) AS users,(SELECT count(*) FROM users u JOIN test_superadmins s ON s.email=u.email WHERE u.email=? AND u.active=1 AND u.role='admin') AS owner,(SELECT revision FROM test_module_config WHERE id=1) AS revision FROM printpilot_test_environment WHERE id=1",params:[owner]}})).result?.[0]?.results?.[0];
+ ensure(q?.marker===MARK&&q.users===1&&q.owner===1&&q.revision>=1,'Test DB marker/single owner/config not verified');
+}
+async function smoke(){
+ for(let retry=0;retry<6;retry++){
+  let ok=true;
+  for(const path of ['/','/preview-21','/settings','/materials','/purchases','/messenger','/api/v2/test/modules','/api/v2/jobs','/api/v2/materials','/api/v2/purchases','/api/v2/messenger']){
+   const res=await fetch('https://'+HOST+path,{redirect:'manual',headers:{'CF-Access-Authenticated-User-Email':'spoof@example.test','CF-Access-Jwt-Assertion':'invalid-test-token'}});
+   if(![302,303,307,308,401,403].includes(res.status)){ok=false;break}
+   if([302,303,307,308].includes(res.status)){const h=res.headers.get('location');if(!h){ok=false;break}const u=new URL(h,'https://'+HOST);if(u.protocol!=='https:'||!u.hostname.endsWith('.cloudflareaccess.com')){ok=false;break}}
+  }
+  if(ok)return;
+  await new Promise(r=>setTimeout(r,5000));
+ }
+ throw Error('Anonymous protection smoke failed');
+}
+async function main(){
+ await verify();await smoke();
+ console.log('Verified exact existing isolated worker, EU D1, binding, single-owner Access and anonymous protection. No old resources targeted.');
+ const config={name:W,main:'src/test-worker-21.js',compatibility_date:'2026-11-08',workers_dev:true,preview_urls:false,vars:{PRINTPILOT_TEST_ENV:MARK},d1_databases:[{binding:'DB',database_name:D,database_id:ID,migrations_dir:'migrations'}]};
+ const file='wrangler-v21-test-update.generated.json';fs.writeFileSync(file,JSON.stringify(config,null,2),{flag:'wx'});
+ try{
+  const result=spawnSync('npx',['--no-install','wrangler','deploy','--config',file],{stdio:'inherit',env:process.env});
+  ensure(!result.error&&result.status===0,'Wrangler deploy failed');
+  await verify();await smoke();
+  console.log('Updated protected 2.1 worker and reverified Access. No data migration, reseed or roster/policy change performed.');
+ }catch(e){
+  await api('/workers/scripts/'+W+'/subdomain',{method:'POST',body:{enabled:false,previews_enabled:false}});
+  throw Error('Isolated test URL disabled after deployment verification failure: '+e.message);
+ }
+}
+main().catch(e=>{console.error(e.message);process.exitCode=1});

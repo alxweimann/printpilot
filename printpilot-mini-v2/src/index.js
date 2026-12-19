@@ -1,3 +1,5 @@
+import {purchaseApi} from './purchase-api.js';
+import {purchaseHtml} from './purchase-ui.js';
 import {materialApi} from './material-api.js';
 import {materialHtml} from './material-ui.js';
 import {dashboardHtml} from './dashboard.js';
@@ -48,22 +50,24 @@ async function checkedIdentity(ctx,db){
 export default {
  async fetch(request,env,ctx){
   const url=new URL(request.url);
-  if(url.pathname!=='/'&&url.pathname!=='/classic'&&url.pathname!=='/preview-21'&&url.pathname!=='/materials'&&!url.pathname.startsWith('/api/v2/'))return failure(404,'Nicht gefunden');
+  if(url.pathname!=='/'&&url.pathname!=='/classic'&&url.pathname!=='/preview-21'&&url.pathname!=='/materials'&&url.pathname!=='/purchases'&&!url.pathname.startsWith('/api/v2/'))return failure(404,'Nicht gefunden');
   if(!env.DB)return failure(503,'Datenbank nicht konfiguriert');
   let user;
   try{user=await checkedIdentity(ctx,env.DB)}catch(e){return failure(503,'Authentifizierung nicht verfügbar')}
   if(!user)return failure(403,'Zugriff verweigert');
   const {method}=request;
   if(method!=='GET'){
-   if(user.role!=='admin'&&!(user.role==='user'&&method==='POST'&&(/^\/api\/v2\/jobs\/[^/]+\/steps\/\d+$/.test(url.pathname)||/^\/api\/v2\/jobs\/[^/]+\/comments$/.test(url.pathname)||/^\/api\/v2\/materials\/[^/]+\/movements$/.test(url.pathname))))return failure(403,'Nur Lesezugriff');
+   if(user.role!=='admin'&&!(user.role==='user'&&method==='POST'&&(/^\/api\/v2\/jobs\/[^/]+\/steps\/\d+$/.test(url.pathname)||/^\/api\/v2\/jobs\/[^/]+\/comments$/.test(url.pathname)||/^\/api\/v2\/materials\/[^/]+\/movements$/.test(url.pathname)||url.pathname==='/api/v2/purchases/orders')))return failure(403,'Nur Lesezugriff');
    if(request.headers.get('X-Requested-With')!=='PrintPilotMini'||!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return failure(415,'JSON-Anfrage mit Schutzheader erforderlich');
   }
   const path=url.pathname,db=env.DB;
   if(path==='/preview-21'&&method==='GET')return new Response(productionPreview21Html,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",'x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
   if(path==='/materials'&&method==='GET')return new Response(materialHtml(false),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",'x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
+  if(path==='/purchases'&&method==='GET')return new Response(purchaseHtml(false),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",'x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
   if(path==='/classic'&&method==='GET')return new Response(productionHtml,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",'x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
   if(path==='/'&&method==='GET')return new Response(dashboardHtml,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",'x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
   try{
+   if(path==='/api/v2/purchases'||path.startsWith('/api/v2/purchases/'))return await purchaseApi(request,db,user,body);
    if(path==='/api/v2/materials'||path.startsWith('/api/v2/materials/'))return await materialApi(request,db,user,body);
    if(path==='/api/v2/me'&&method==='GET')return reply({email:user.email,role:user.role});
    if(path==='/api/v2/jobs'&&method==='GET'){

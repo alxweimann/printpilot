@@ -7,6 +7,9 @@ on:
       - 'printpilot-mini-v2/src/preview-public.js'
       - 'printpilot-mini-v2/src/production-preview-21.js'
       - 'printpilot-mini-v2/src/material-ui.js'
+      - 'printpilot-mini-v2/src/purchase-ui.js'
+      - 'printpilot-mini-v2/src/purchase-api.js'
+      - 'printpilot-mini-v2/test/purchases-21.test.mjs'
       - 'printpilot-mini-v2/src/material-model.js'
       - 'printpilot-mini-v2/test/materials-21.test.mjs'
       - '.github/workflows/printpilot-mini-v21-preview.yml'
@@ -63,8 +66,11 @@ jobs:
                grep -q 'ÖFFENTLICHE DESIGNVORSCHAU' /tmp/timeline-preview.html &&
                curl --fail --silent --show-error --location --max-time 25 'https://printpilot-mini-v21-preview.alex-weimann.workers.dev/materials' -o /tmp/material-preview.html &&
                grep -q 'ÖFFENTLICHE DESIGNVORSCHAU' /tmp/material-preview.html &&
-               grep -q 'const DEMO=true' /tmp/material-preview.html; then
-              echo "Both preview routes verified"
+               grep -q 'const DEMO=true' /tmp/material-preview.html &&
+               curl --fail --silent --show-error --location --max-time 25 'https://printpilot-mini-v21-preview.alex-weimann.workers.dev/purchases' -o /tmp/purchase-preview.html &&
+               grep -q 'const DEMO=true' /tmp/purchase-preview.html &&
+               grep -q 'Bestellwesen' /tmp/purchase-preview.html; then
+              echo "All preview routes verified"
               exit 0
             fi
             sleep 5

@@ -1,6 +1,6 @@
 import {validateArticle,validateMovement,MAX_MILLI} from './material-model.js';
 const columns='id,sku,name,category,location,unit,stock_milli,minimum_milli,revision,updated_at,manufacturer,format,grammage,notes';
-const projection=columns+', EXISTS(SELECT 1 FROM material_movements WHERE material_id=materials.id) AS has_movements';
+const projection=columns+", EXISTS(SELECT 1 FROM material_movements WHERE material_id=materials.id) AS has_movements, (EXISTS(SELECT 1 FROM purchase_offers WHERE material_id=materials.id) OR EXISTS(SELECT 1 FROM purchase_orders WHERE material_id=materials.id AND status IN ('requested','approved','ordered','partial'))) AS has_purchases";
 function json(data,status=200){return new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}})}
 function fail(status,error){return json({error},status)}
 function getItem(db,id){return db.prepare('SELECT '+projection+' FROM materials WHERE id=?').bind(id).first()}
@@ -40,9 +40,10 @@ export async function materialApi(request,db,user,readBody){
   const data=await readBody(request),a=validateArticle({...item,...data});
   if(!a)return fail(422,'Artikelstammdaten oder Mindestbestand ungültig');
   if(data.revision!==item.revision)return fail(409,'Artikel wurde zwischenzeitlich geändert – bitte aktualisieren');
+  if(item.has_purchases&&a.unit!==item.unit)return fail(409,'Mengeneinheit ist mit Bestellwesen verknüpft');
   if(item.has_movements&&a.unit!==item.unit)return fail(409,'Mengeneinheit nach erster Lagerbewegung nicht mehr änderbar');
   const result=await db.batch([
-   db.prepare('UPDATE OR IGNORE materials SET sku=?,name=?,category=?,location=?,unit=?,minimum_milli=?,manufacturer=?,format=?,grammage=?,notes=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP,updated_by=? WHERE id=? AND revision=? AND (unit=? OR NOT EXISTS(SELECT 1 FROM material_movements WHERE material_id=materials.id))').bind(a.sku,a.name,a.category,a.location,a.unit,a.minimum_milli,a.manufacturer,a.format,a.grammage,a.notes,user.email,id,item.revision,a.unit),
+   db.prepare("UPDATE OR IGNORE materials SET sku=?,name=?,category=?,location=?,unit=?,minimum_milli=?,manufacturer=?,format=?,grammage=?,notes=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP,updated_by=? WHERE id=? AND revision=? AND (unit=? OR NOT EXISTS(SELECT 1 FROM material_movements WHERE material_id=materials.id)) AND (unit=? OR (NOT EXISTS(SELECT 1 FROM purchase_offers WHERE material_id=materials.id) AND NOT EXISTS(SELECT 1 FROM purchase_orders WHERE material_id=materials.id AND status IN ('requested','approved','ordered','partial'))))").bind(a.sku,a.name,a.category,a.location,a.unit,a.minimum_milli,a.manufacturer,a.format,a.grammage,a.notes,user.email,id,item.revision,a.unit,a.unit),
    audit(db,user,'material-edit',id,item,a)
   ]);
   if(result[0].meta?.changes!==1)return fail(409,'Artikelnummer vergeben oder Artikel zwischenzeitlich geändert');

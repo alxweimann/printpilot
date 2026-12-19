@@ -14,7 +14,7 @@ const context=(role='admin')=>({access:{getIdentity:async()=>({email:role+'@exam
 function makeDb(){
  const sql=new DatabaseSync(':memory:');
  sql.exec('PRAGMA foreign_keys=ON');
- for(const name of ['0001_initial','0002_preview21','0003_job_comments','0004_materials'])sql.exec(readFileSync(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
+ for(const name of ['0001_initial','0002_preview21','0003_job_comments','0004_materials','0005_material_details'])sql.exec(readFileSync(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
  for(const [role,initials] of [['admin','AW'],['user','MW'],['display','TV']])sql.prepare('INSERT INTO users(email,role,initials) VALUES(?,?,?)').run(role+'@example.test',role,initials);
  const db={
   prepare(source){
@@ -134,4 +134,70 @@ test('browser validation source matches backend and is independent of bundler fu
  const expected=[CATEGORIES,UNITS,WHOLE_UNITS,MAX_MILLI].map((v,i)=>'const '+['CATEGORIES','UNITS','WHOLE_UNITS','MAX_MILLI'][i]+'='+JSON.stringify(v)+';').join('\n')+'\n'+[cleanText,toMilli,validateArticle,validateMovement].map(f=>f.toString()).join('\n');
  assert.equal(materialModelScript,expected);
  assert.doesNotMatch(materialHtml(true),/\b__name\(/);
+});
+
+test('additive material migration preserves pre-existing stock, revision and historical movement',()=>{
+ const sql=new DatabaseSync(':memory:');
+ try{
+  sql.exec('PRAGMA foreign_keys=ON');
+  for(const name of ['0001_initial','0002_preview21','0003_job_comments','0004_materials'])sql.exec(readFileSync(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
+  sql.prepare('INSERT INTO materials(id,sku,name,category,location,unit,minimum_milli,updated_by) VALUES(?,?,?,?,?,?,?,?)').run('legacy-id','P-1','Papier','Papier','A','Bogen',200000,'a@example.test');
+  sql.prepare('INSERT INTO material_movements(id,material_id,direction,quantity_milli,stock_after_milli,unit,actor,actor_initials) VALUES(?,?,?,?,?,?,?,?)').run('legacy-move','legacy-id','in',500000,500000,'Bogen','a@example.test','AW');
+  sql.exec(readFileSync(new URL('../migrations/0005_material_details.sql',import.meta.url),'utf8'));
+  const a=sql.prepare('SELECT * FROM materials').get(),m=sql.prepare('SELECT * FROM material_movements').get();
+  assert.equal(a.stock_milli,500000);assert.equal(a.revision,2);assert.equal(a.sku,'P-1');assert.equal(a.manufacturer,'');assert.equal(a.grammage,null);
+  assert.equal(m.id,'legacy-move');assert.equal(m.kind,'regular');assert.equal(m.quantity_milli,500000);assert.equal(m.counted_milli,null);assert.equal(m.reference,'');
+  assert.throws(()=>sql.exec("DELETE FROM material_movements"));
+ }finally{sql.close()}
+});
+test('print-specific master fields persist, are validated and are retained by legacy editors',async()=>{
+ const s=setup();
+ const a=await s.create({...article,manufacturer:'Muster Papier AG',format:'320 × 450 mm',grammage:'135',notes:'Matt, Laufrichtung prüfen'}),p=base+'/'+a.id;
+ assert.equal(a.manufacturer,'Muster Papier AG');assert.equal(a.format,'320 × 450 mm');assert.equal(a.grammage,135);assert.equal(a.notes,'Matt, Laufrichtung prüfen');
+ for(const data of [{grammage:'0'},{grammage:'2001'},{grammage:'135.5'},{grammage:'blau'},{manufacturer:'x'.repeat(101)},{format:'x'.repeat(101)},{notes:'x'.repeat(401)}])
+  assert.equal((await s.call(p,'PUT',{...article,...data,revision:1})).status,422);
+ const legacy=await s.call(p,'PUT',{...article,name:'Geänderter Artikel',revision:1});assert.equal(legacy.status,200);assert.equal(legacy.material.grammage,135);assert.equal(legacy.material.format,'320 × 450 mm');
+ const clear=await s.call(p,'PUT',{...article,grammage:'',manufacturer:'',format:'',notes:'',revision:2});assert.equal(clear.status,200);assert.equal(clear.material.grammage,null);assert.equal(clear.material.manufacturer,'');
+ s.sql.close();
+});
+test('administrator inventory counts book only the difference and store correction reason and reference',async()=>{
+ const s=setup(),a=await s.create(),p=base+'/'+a.id+'/movements';
+ const stock=await s.call(p,'POST',{direction:'in',quantity:'500',revision:1,reference:'LS-123'},'user');assert.equal(stock.status,201);
+ const lower=await s.call(p,'POST',{direction:'count',quantity:'450',note:'Inventur Dezember',reference:'INV-01',revision:2});assert.equal(lower.status,201,JSON.stringify(lower));assert.equal(lower.material.stock_milli,450000);assert.equal(lower.material.revision,3);
+ const higher=await s.call(p,'POST',{direction:'count',quantity:'470',note:'Nachzählung',revision:3});assert.equal(higher.status,201);assert.equal(higher.material.stock_milli,470000);
+ const zero=await s.call(p,'POST',{direction:'count',quantity:'0',note:'Bestand nicht mehr vorhanden',revision:4});assert.equal(zero.status,201);assert.equal(zero.material.stock_milli,0);
+ const history=await s.call(p);
+ assert.deepEqual(history.movements.map(x=>[x.kind,x.direction,x.quantity_milli,x.stock_after_milli,x.counted_milli]),[
+  ['inventory','out',470000,0,0],['inventory','in',20000,470000,470000],['inventory','out',50000,450000,450000],['regular','in',500000,500000,null]
+ ]);
+ assert.equal(history.movements[2].reference,'INV-01');assert.equal(history.movements[2].note,'Inventur Dezember');assert.equal(history.movements[2].actor_initials,'AW');assert.equal(history.movements[3].reference,'LS-123');
+ s.sql.close();
+});
+test('inventory corrections are admin-only, require a reason and reject stale/invalid counts',async()=>{
+ const s=setup(),a=await s.create(),p=base+'/'+a.id+'/movements';
+ const count={direction:'count',quantity:'100',note:'Inventur',revision:1};
+ for(const role of ['user','display'])assert.equal((await s.call(p,'POST',count,role)).status,403);
+ for(const data of [{note:''},{note:'  '},{quantity:'1.2'},{quantity:'-1'},{quantity:'1000000001'},{reference:'x'.repeat(101)}])
+  assert.equal((await s.call(p,'POST',{...count,...data})).status,422,JSON.stringify(data));
+ assert.equal((await s.call(p,'POST',{...count,revision:2})).status,409);
+ assert.equal((await s.call(p,'GET')).movements.length,0);
+ const ordinary=await s.call(p,'POST',{direction:'in',quantity:'1',revision:1,kind:'inventory',counted_milli:100000},'user');
+ assert.equal(ordinary.status,201);assert.equal((await s.call(p,'GET')).movements[0].kind,'regular');
+ s.sql.close();
+});
+test('inventory without discrepancy is explicitly unchanged and records no false movement',async()=>{
+ const s=setup(),a=await s.create({...article,unit:'m',minimum:'2.5'}),p=base+'/'+a.id+'/movements';
+ const zero=await s.call(p,'POST',{direction:'count',quantity:'0',note:'Leer gezählt',revision:1});
+ assert.equal(zero.status,200);assert.equal(zero.unchanged,true);assert.equal(zero.material.revision,1);
+ const r=await s.call(p,'POST',{direction:'count',quantity:'1.234',note:'Nachgemessen',revision:1});
+ assert.equal(r.status,201);assert.equal(r.material.stock_milli,1234);
+ const same=await s.call(p,'POST',{direction:'count',quantity:'1.234',note:'Nachgezählt',revision:2});
+ assert.equal(same.status,200);assert.equal(same.unchanged,true);assert.equal(same.material.revision,2);
+ assert.equal((await s.call(p,'GET')).movements.length,1);
+ s.sql.close();
+});
+test('public demo exposes print metadata, inventory corrections, reference and shortage UI',async()=>{
+ const h=materialHtml(true);
+ for(const marker of ['Grammatur (g/m²','Hersteller / Marke','Inventurkorrektur','Gezählter Ist-Bestand','Fehlmenge zum Mindestbestand','Beleg / Auftragsnummer','Korrekturgrund (Pflichtfeld)'])assert.ok(h.includes(marker),marker);
+ assert.doesNotThrow(()=>new Function(h.split('<script>')[1].split('</script>')[0]));
 });

@@ -40,3 +40,14 @@ Alle Schreibzugriffe erfordern JSON und den vorhandenen Schutzheader. Der Autor 
 Die Migration `0004_materials.sql` darf **ausschließlich** in einer neuen, separat eingerichteten, geschützten 2.1-Testdatenbank mit 0001–0003 ausgeführt werden. Nicht den 2.0-Worker, dessen Wrangler-Konfiguration, den älteren Produktionsworker oder dessen Daten verwenden. Es ist noch ein kontrollierter D1-/Access-Mehrbenutzertest nötig, insbesondere für parallele Buchungen und die tatsächliche Access-Identität vor einer produktiven Freigabe.
 
 Die öffentliche Preview-Action führt Tests aus und veröffentlicht ausschließlich den DB-losen Demo-Worker `printpilot-mini-v21-preview`. Keine Remote-Migration oder produktive Veröffentlichung wird dadurch ausgelöst.
+
+## Ausbau für den Druckereialltag
+
+Migration `0005_material_details.sql` ergänzt ausschließlich neue Spalten. Vorhandene Artikel, Bestände, Revisionen und Bewegungen bleiben erhalten. Sie benötigt Migration 0004 und darf ebenfalls nur in der separaten, geschützten 2.1-Test-D1 ausgeführt werden.
+
+- Optionale Materialstammdaten: Hersteller/Marke (`manufacturer`), Format/Abmessungen (`format`), ganzzahlige Grammatur 1–2.000 g/m² (`grammage`, null möglich), Materialnotiz (`notes`). Die Suche und Detailansicht berücksichtigen diese Daten. Alte Editoren, die die neuen Felder nicht mitsenden, überschreiben sie nicht.
+- Bei Beständen unter Mindestbestand zeigt die Übersicht die konkrete Fehlmenge in der Artikelspezifischen Einheit (Differenz, noch kein Bestellvorschlag).
+- Warenbewegungen erhalten optional einen strukturierten Beleg-/Auftragsbezug (`reference`). Dies ist vorerst ein manuell erfasster Text, keine Verknüpfung zu einem Auftrag oder einer Bestellung.
+- **Inventurkorrektur (nur Admin):** über die vorhandene Bewegungs-API mit `direction: "count"`, `quantity` = tatsächlich gezählter Bestand, `note` = Pflicht-Korrekturgrund, `revision` = zuvor geladene Version. Der Ist-Bestand darf null sein. Nur die Differenz wird atomar als typisierte Bewegung `kind: "inventory"` mit gezähltem Wert `counted_milli` gespeichert. Bei gleicher Menge wird bewusst keine falsche Null-Bewegung erzeugt; es handelt sich noch nicht um ein eigenes Inventurprotokoll für Null-Differenzen oder Inventurlisten.
+- USER und DISPLAY können keine Inventurkorrekturen durchführen. USER darf unverändert normale Ein-/Ausgänge buchen. Der öffentliche Demo-Modus bietet weiterhin temporäre Admin-Bedienung mit erfundenen Daten.
+- Tests prüfen auch die Migration von bereits vorhandenen Lagerdaten, Teildifferenzen, Korrektur auf null, Pflichtgrund, Rollen und Revisionskonflikte. Eine echte Remote-Migration ist nicht Teil dieses Entwicklungsschritts.

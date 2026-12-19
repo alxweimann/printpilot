@@ -8,6 +8,10 @@ on:
       - 'printpilot-mini-v2/src/production-preview-21.js'
       - 'printpilot-mini-v2/src/material-ui.js'
       - 'printpilot-mini-v2/src/purchase-ui.js'
+      - 'printpilot-mini-v2/src/messenger-ui.js'
+      - 'printpilot-mini-v2/src/messenger-api.js'
+      - 'printpilot-mini-v2/src/messenger-crypto.js'
+      - 'printpilot-mini-v2/test/messenger-21.test.mjs'
       - 'printpilot-mini-v2/src/purchase-api.js'
       - 'printpilot-mini-v2/test/purchases-21.test.mjs'
       - 'printpilot-mini-v2/src/material-model.js'
@@ -71,7 +75,11 @@ jobs:
                grep -q 'const DEMO=true' /tmp/purchase-preview.html &&
                grep -q 'Bestellwesen' /tmp/purchase-preview.html &&
                grep -q 'Sammelbestellungen' /tmp/purchase-preview.html &&
-               grep -q 'MUSTERDOKUMENT' /tmp/purchase-preview.html; then
+               grep -q 'MUSTERDOKUMENT' /tmp/purchase-preview.html &&
+               curl --fail --silent --show-error --location --max-time 25 'https://printpilot-mini-v21-preview.alex-weimann.workers.dev/messenger' -o /tmp/messenger-preview.html &&
+               grep -q 'ÖFFENTLICHE DESIGNVORSCHAU' /tmp/messenger-preview.html &&
+               grep -q 'const DEMO=true' /tmp/messenger-preview.html &&
+               grep -q 'Messenger' /tmp/messenger-preview.html; then
               echo "All preview routes verified"
               exit 0
             fi

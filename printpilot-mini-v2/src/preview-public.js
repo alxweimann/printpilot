@@ -1,3 +1,4 @@
+import {messengerHtml} from './messenger-ui.js';
 import {purchaseHtml} from './purchase-ui.js';
 // Isolated public design demo only: no D1, no authentication, no customer data, no writes.
 // Do not use this route for real orders or finishing operations.
@@ -70,9 +71,9 @@ const html=productionPreview21Html.slice(0,start)+demoScript+productionPreview21
 export default {
  async fetch(request){
   const u=new URL(request.url);
-  if(u.pathname!=='/'&&u.pathname!=='/preview-21'&&u.pathname!=='/materials'&&u.pathname!=='/purchases')return new Response('Nicht gefunden',{status:404});
+  if(u.pathname!=='/'&&u.pathname!=='/preview-21'&&u.pathname!=='/materials'&&u.pathname!=='/purchases'&&u.pathname!=='/messenger')return new Response('Nicht gefunden',{status:404});
   if(request.method!=='GET')return new Response('Methode nicht erlaubt',{status:405});
-  return new Response(u.pathname==='/materials'?materialHtml(true):u.pathname==='/purchases'?purchaseHtml(true):html,{headers:{
+  return new Response(u.pathname==='/materials'?materialHtml(true):u.pathname==='/purchases'?purchaseHtml(true):u.pathname==='/messenger'?messengerHtml(true):html,{headers:{
    'content-type':'text/html; charset=utf-8',
    'cache-control':'no-store',
    'content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",

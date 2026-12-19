@@ -31,7 +31,7 @@ test('2.1 board has notes, production hints, status and deadline indicators',()=
 });
 
 test('USER can read production preview but cannot edit jobs',async()=>{
- const db={prepare(sql){return {bind(){return this},async first(){if(sql.startsWith('SELECT role'))return {role:'user',initials:'MW'};return null},async all(){return {results:[]}}}}};
+ const db={prepare(sql){return {bind(){return this},async first(){if(sql.startsWith('SELECT role'))return {role:'user'};if(sql.startsWith('SELECT initials'))return {initials:'MW'};return null},async all(){return {results:[]}}}}};
  assert.equal((await worker.fetch(request('/preview-21'),{DB:db},identity)).status,200);
  const r=await worker.fetch(new Request('https://example.test/api/v2/jobs/X',{method:'PUT',headers:{'Content-Type':'application/json','X-Requested-With':'PrintPilotMini'},body:'{}'}),{DB:db},identity);
  assert.equal(r.status,403);
@@ -41,7 +41,7 @@ test('USER may change an existing processing step with audit but not unrelated f
  let statements=[];
  const db={prepare(sql){let bound=[];return {
    bind(...args){bound=args;return this},
-   async first(){if(sql.startsWith('SELECT role'))return {role:'user',initials:'MW'};
+   async first(){if(sql.startsWith('SELECT role'))return {role:'user'};if(sql.startsWith('SELECT initials'))return {initials:'MW'};
      if(sql.startsWith('SELECT id,payload,archived FROM jobs'))return {id:'X',payload:JSON.stringify(job),archived:0};
      return null},
    async all(){return {results:[]}},

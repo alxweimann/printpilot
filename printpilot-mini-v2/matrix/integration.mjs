@@ -1,0 +1,100 @@
+// End-to-end test against a disposable, loopback-only Synapse homeserver.
+// Fictional accounts, ephemeral credentials. No PrintPilot D1 or Cloudflare.
+import assert from 'node:assert/strict';
+import {randomBytes,createHmac} from 'node:crypto';
+import {createClient} from 'matrix-js-sdk';
+import {logger} from 'matrix-js-sdk/lib/logger.js';
+import {OnlySignedDevicesIsolationMode} from 'matrix-js-sdk/lib/crypto-api/index.js';
+import {makeEncryptedClient} from './e2ee-client.mjs';
+const base=process.env.PP_MATRIX_TEST_URL,secret=process.env.PP_MATRIX_TEST_REGISTRATION;
+if(process.env.PP_MATRIX_DISPOSABLE!=='true'||!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(base||'')||!secret||secret.length<32)throw Error('Local disposable test only');
+logger.setLevel('silent');
+const clients=[];
+async function until(fn,label,ms=40000){const end=Date.now()+ms;while(Date.now()<end){let v;try{v=await fn()}catch{}if(v)return v;await new Promise(r=>setTimeout(r,200))}throw Error('Timed out: '+label)}
+async function raw(path,opts={}){
+ const r=await fetch(base+path,{method:opts.method||'GET',headers:{...(opts.token?{Authorization:'Bearer '+opts.token}:{}),...(opts.body?{'content-type':'application/json'}:{})},...(opts.body?{body:JSON.stringify(opts.body)}:{})});
+ return {status:r.status,data:await r.json()};
+}
+async function account(name){
+ const password=randomBytes(24).toString('hex'),nonce=(await raw('/_synapse/admin/v1/register')).data.nonce;assert.ok(nonce);
+ const mac=createHmac('sha1',secret).update([nonce,name,password,'notadmin'].join('\0')).digest('hex');
+ const result=await raw('/_synapse/admin/v1/register',{method:'POST',body:{nonce,username:name,password,admin:false,mac}});assert.equal(result.status,200);return {name,password};
+}
+async function device(a,display,{signed=true,recovery=null}={}){
+ const login=await raw('/_matrix/client/v3/login',{method:'POST',body:{type:'m.login.password',identifier:{type:'m.id.user',user:a.name},password:a.password,initial_device_display_name:display}});
+ assert.equal(login.status,200);
+ const ephemeral=new Map(recovery||[]);
+ const client=createClient({baseUrl:base,userId:login.data.user_id,deviceId:login.data.device_id,accessToken:login.data.access_token,cryptoCallbacks:{
+  async getSecretStorageKey({keys}){for(const id of Object.keys(keys)){if(ephemeral.has(id))return [id,ephemeral.get(id)]}return null},
+  cacheSecretStorageKey(id,info,key){ephemeral.set(id,key)}
+ }});
+ clients.push(client);
+ const secure=await makeEncryptedClient(client,new OnlySignedDevicesIsolationMode(),{useIndexedDB:false});
+ await client.startClient({initialSyncLimit:20,disablePresence:true});
+ await until(()=>client.getSyncState()==='PREPARED'||client.getSyncState()==='SYNCING','initial sync');
+ const crypto=client.getCrypto();
+ if(signed){
+  await crypto.bootstrapCrossSigning({authUploadDeviceSigningKeys:async makeRequest=>makeRequest({type:'m.login.password',identifier:{type:'m.id.user',user:a.name},password:a.password})});
+  if(!recovery)await crypto.bootstrapSecretStorage({createSecretStorageKey:()=>crypto.createRecoveryKeyFromPassphrase(),setupNewKeyBackup:true});
+  await until(async()=>await crypto.isCrossSigningReady()&&await crypto.isSecretStorageReady()&&(await crypto.getDeviceVerificationStatus(client.getUserId(),client.getDeviceId()))?.signedByOwner,'cross-signing and recovery');
+ }
+ return {client,secure,token:login.data.access_token,crypto,recovery:ephemeral};
+}
+const eventIn=(c,id,eventId)=>c.getRoom(id)?.getLiveTimeline().getEvents().find(e=>e.getId()===eventId);
+let phase='initialization';
+try{
+ const [alice,bob,outsider]=await Promise.all([account('fictionalice'),account('fictionbob'),account('fictionother')]);
+ phase='verified devices and recovery';
+ const a=await device(alice,'Test workstation'),b=await device(bob,'Test phone'),o=await device(outsider,'Unrelated test device',{signed:false});
+ phase='private encrypted room';
+ const {room_id:id}=await a.secure.createPrivateRoom({members:[b.client.getUserId()],direct:true});
+ await until(()=>b.client.getRoom(id)?.getMyMembership()==='invite','invite');
+ await b.client.joinRoom(id);
+ await until(()=>a.client.getRoom(id)?.getJoinedMembers().length===2&&b.client.getRoom(id)?.getMyMembership()==='join','membership');
+ phase='unsigned device';
+ const extra=await device(bob,'Unverified replacement phone',{signed:false});
+ await until(async()=>{const info=await a.crypto.getUserDeviceInfo([b.client.getUserId()],true);return info.get(b.client.getUserId())?.has(extra.client.getDeviceId())},'unverified device visible');
+ await assert.rejects(extra.secure.sendText(id,'Must be blocked'));
+ const clear='Fictional test message '+randomBytes(12).toString('hex');
+ phase='ciphertext on server';
+ const sent=await a.secure.sendText(id,clear);
+ const path='/_matrix/client/v3/rooms/'+encodeURIComponent(id)+'/event/'+encodeURIComponent(sent.event_id);
+ const wire=await raw(path,{token:a.token});assert.equal(wire.status,200);
+ assert.equal(wire.data.type,'m.room.encrypted');assert.ok(wire.data.content.ciphertext);assert.ok(!JSON.stringify(wire.data).includes(clear));
+ phase='recipient decryption';
+ const received=await until(async()=>{const e=eventIn(b.client,id,sent.event_id);return e&&await b.secure.readText(id,e)===clear},'verified recipient decryption');
+ assert.equal(received,true);
+ phase='outsider and unsigned device isolation';
+ assert.ok([403,404].includes((await raw(path,{token:o.token})).status));
+ const unsigned=await until(()=>eventIn(extra.client,id,sent.event_id),'unsigned device ciphertext');
+ assert.equal(unsigned.getWireType(),'m.room.encrypted');
+ await new Promise(r=>setTimeout(r,1800));
+ assert.notEqual(unsigned.getContent()?.body,clear);
+ await assert.rejects(extra.secure.sendText(id,'blocked'));
+ phase='recovery on replacement phone';
+ assert.ok(b.recovery.size>0);
+ const restored=await device(bob,'Verified replacement smartphone',{recovery:b.recovery});
+ await until(async()=>{const info=await a.crypto.getUserDeviceInfo([b.client.getUserId()],true);return info.get(b.client.getUserId())?.has(restored.client.getDeviceId())},'recovered device visible');
+ const recoveredText='Fictional recovered device message '+randomBytes(12).toString('hex');
+ const recoveredSent=await a.secure.sendText(id,recoveredText);
+ await until(async()=>{const e=eventIn(restored.client,id,recoveredSent.event_id);return e&&await restored.secure.readText(id,e)===recoveredText},'recovered device decryption');
+ phase='group chat';
+ const colleague=await account('fictioncolleague');
+ const g=await device(colleague,'Third employee test device');
+ const group=await a.secure.createPrivateRoom({members:[b.client.getUserId(),g.client.getUserId()]});
+ await until(()=>g.client.getRoom(group.room_id)?.getMyMembership()==='invite'&&b.client.getRoom(group.room_id)?.getMyMembership()==='invite','group invites');
+ await Promise.all([g.client.joinRoom(group.room_id),b.client.joinRoom(group.room_id)]);
+ await until(()=>a.client.getRoom(group.room_id)?.getJoinedMembers().length===3,'group membership');
+ const groupText='Fictional group test '+randomBytes(12).toString('hex');
+ const groupSent=await a.secure.sendText(group.room_id,groupText);
+ await until(async()=>{const e=eventIn(g.client,group.room_id,groupSent.event_id);return e&&await g.secure.readText(group.room_id,e)===groupText},'group decryption');
+ const groupWire=await raw('/_matrix/client/v3/rooms/'+encodeURIComponent(group.room_id)+'/event/'+encodeURIComponent(groupSent.event_id),{token:a.token});
+ assert.equal(groupWire.data.type,'m.room.encrypted');assert.ok(!JSON.stringify(groupWire.data).includes(groupText));
+ phase='plaintext downgrade guard';
+ const unencrypted=await a.client.createRoom({visibility:'private',preset:'private_chat'});
+ await until(()=>a.client.getRoom(unencrypted.room_id),'unencrypted room');
+ await assert.rejects(a.secure.sendText(unencrypted.room_id,'Must not be sent'));
+ console.log('PASS: actual Matrix E2EE ciphertext, verified recipient decryption, unsigned device and outsider isolation, recovery on additional device, encrypted group, plaintext-room refusal.');
+}catch(e){console.error('Matrix isolated integration failed at '+phase+': '+e.name+' '+String(e.message).slice(0,200));process.exitCode=1}
+finally{for(const c of clients){try{c.stopClient();await c.clearStores()}catch{}}}
+process.exit(process.exitCode||0);

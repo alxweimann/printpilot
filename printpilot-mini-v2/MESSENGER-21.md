@@ -44,3 +44,57 @@ Primärquellen zur technischen Architektur:
 ## Tests
 
 `npm test`: vollständige bisherige Suite plus Messenger-Tests in getrenntem SQLite-Speicher: Rollen, explizite Gate-Konfiguration, keine Klartextspeicherung, Nachrichtenduplikate, private Mitgliedschaft einschließlich Admin, Deaktivierung, Schlüsselrotation, Authenticated-Encryption-Manipulationsschutz, Lesemarken, Verlaufspaginierung, öffentliche Vorschau ohne API und D1. Diese Tests sind **kein** Nachweis einer geprüften E2EE oder eines produktiven Cloudflare-Access-/D1-Betriebs.
+
+## 20.12.2026 – E2EE-Entwicklung hat Vorrang
+
+Geräteentscheidung: **betriebliche Geräte und private Mitarbeiter-Smartphones**.
+Die Personalverwaltung folgt erst nach dem Messenger. Jede Installation erhält
+eine eigene Matrix-Geräteidentität. Bestehende Geräte oder der persönliche
+Recovery-Key dürfen neue Geräte verifizieren. Kein alleiniger Administrator-
+Zugriff auf private Nachrichten oder Wiederherstellungsschlüssel. Geräteverlust:
+Sitzung/Device sperren und Schlüsselrotation bzw. Entzug weiterer
+Nachrichten prüfen. Eine Sperre kann bereits lokal entschlüsselte Inhalte
+nicht zurückholen. Benachrichtigungen ohne Klartextvorschau, Anhänge noch aus.
+
+Die SDK-Kandidatenimplementierung liegt in `matrix/e2ee-client.mjs`, getrennt
+vom alten Pilot und vom Worker. Sie verwendet die Matrix-Rust-Krypto-Laufzeit
+(via `matrix-js-sdk`, exakt gepinnter Lockfile) und OnlySignedDevicesIsolationMode.
+Sie verweigert Senden ohne bestätigtes, eigens cross-signiertes Gerät,
+eingerichteten Wiederherstellungsspeicher, aktive Mitgliedschaft und zuvor
+konfigurierten privaten, verschlüsselten Raum. Räume sind nicht föderiert,
+nur auf Einladung erreichbar, ohne Gastzugang und mit Historienfreigabe ab
+Beitritt. Es gibt keinen Klartext-Fallback. Raumnamen, Mitglieder und weitere
+Metadaten sind nicht durch Nachrichten-E2EE geschützt; keine Geschäftsinhalte
+in unverschlüsselten Raumzustand schreiben. Klarnachrichten werden nicht über
+PrintPilot-Worker oder D1 geleitet.
+
+Der getrennte GitHub-Workflow startet Synapse ausschließlich temporär auf
+127.0.0.1, mit zufälligem Registrierungsschlüssel, erfundenen Testkonten und
+gelöschtem temporären Datenverzeichnis. Keine GitHub-/Cloudflare-Secrets,
+keine produktiven Identitäten, keine Remote-Datenbank oder Veröffentlichung.
+Die SDK-/Synapse-Abhängigkeiten sind separat von PrintPilot und versioniert.
+Das Testprogramm prüft tatsächliche verschlüsselte Matrix-Wire-Events,
+Entschlüsselung durch vorgesehene Geräte, Nichtzugriff von Außenstehenden,
+keinen Klartext bei einem nicht cross-signierten Ersatzgerät und Sperre
+unverschlüsselter Räume. Dieser SDK-Nachweis ist **noch keine produktiv
+freigegebene Messenger-Anwendung**.
+
+Weiter vor Freigabe: getrennten EU-Produktions-/Test-Homeserver auswählen
+und betreiben (kein offener Registrierungspfad und keine Föderation),
+geprüfte PrintPilot-/Matrix-Konto- und Gerätezuordnung, sichere
+interaktive Nutzerverifikation (SAS/QR, kein automatisches Stillschweigen),
+kontrollierte Freigabe/Entzug der Modulrechte auch auf Matrix-Ebene,
+browserseitige sichere Sitzung/IndexedDB mit exklusivem Gerätestore,
+Wiederherstellungs-Oberfläche, Chat-UI-Integration, Gerätesperre und
+Nachrichten-/Metadaten-Retention prüfen. Der Cloudflare-Pilot bleibt gesperrt,
+bis diese Integrationen und Sicherheitsprüfungen erfolgreich abgeschlossen sind.
+
+Automatisierter lokaler Nachweis (Matrix SDK 45.4.0, Synapse 1.167.1):
+112/112 PrintPilot-Regressionstests einschließlich Policy-Tests; zusätzlicher
+echter Matrix-Integrationstest erfolgreich. Direkte Nachricht und
+Dreiergruppe verschlüsselt, Empfänger entschlüsseln, Außenstehender erhält
+keinen Event-Zugriff, nicht signiertes Ersatzgerät keinen lesbaren Inhalt,
+Wiederherstellung eines neuen Geräts mit dem bestehenden Test-Recovery-Key
+in einem zweiten SDK-Client erfolgreich, Klartext-Raum blockiert. Der
+Recovery-Key wurde nur in RAM zwischen Test-Clients übergeben; ein reales
+QR/SAS-/Recovery-UI ist weiterhin zu implementieren.

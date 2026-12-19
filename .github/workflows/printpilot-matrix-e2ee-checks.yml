@@ -1,0 +1,37 @@
+name: PrintPilot Matrix E2EE – isolated integration checks
+on:
+  push:
+    branches:
+      - feature/printpilot-mini-v2-1
+    paths:
+      - 'printpilot-mini-v2/matrix/**'
+      - 'printpilot-mini-v2/test/matrix-e2ee-policy.test.mjs'
+      - '.github/workflows/printpilot-matrix-e2ee-checks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matrix-isolated:
+    if: github.ref == 'refs/heads/feature/printpilot-mini-v2-1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: printpilot-mini-v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: PrintPilot regression and security policy tests
+        run: npm test
+      - name: Install pinned isolated Matrix dependencies
+        run: |
+          npm ci --prefix matrix --ignore-scripts --no-audit --no-fund
+          python -m venv "$RUNNER_TEMP/pp-matrix-venv"
+          "$RUNNER_TEMP/pp-matrix-venv/bin/pip" install --disable-pip-version-check -r matrix/requirements-test.txt
+      - name: Temporary local Synapse integration (no cloud credentials or deployments)
+        run: PP_MATRIX_PYTHON="$RUNNER_TEMP/pp-matrix-venv/bin/python" bash matrix/run-integration.sh

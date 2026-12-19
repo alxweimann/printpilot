@@ -44,7 +44,7 @@ test('display role reads but cannot post comments',async()=>{
 test('USER posts append-only comments and stores server-generated author, audit record',async()=>{
  const db=dbForRole('user');
  const response=await worker.fetch(request('/api/v2/jobs/27145/comments','POST',{message:'  Falzen fertig  ',actor:'fake@example.com',actor_initials:'XXX'}),{DB:db},ctx());
- assert.equal(response.status,201,await response.text());
+ assert.equal(response.status,201);
  const body=await response.json();
  assert.equal(body.comment.actor_initials,'MW');
  assert.equal(body.comment.message,'Falzen fertig');

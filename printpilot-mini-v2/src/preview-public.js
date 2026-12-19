@@ -28,8 +28,12 @@ finishing=new Map([
  ["27145:0",{completed:1,actor_initials:"AW",changed_at:"2026-12-19 09:15:00"}],
  ["27149:0",{completed:1,actor_initials:"MW",changed_at:"2026-12-19 10:42:00"}]
 ]);
-canCheck=false;isAdmin=false;
-document.getElementById("notice").textContent="ÖFFENTLICHE DESIGNVORSCHAU · Nur erfundene Musteraufträge. Keine Verbindung zu PrintPilot-Daten, keine Speicherung. Häkchen sind in dieser Vorschau schreibgeschützt.";
+canCheck=true;isAdmin=false;
+toggleStep=function(id,index,completed){
+ finishing.set(id+":"+index,{completed:completed?1:0,actor_initials:"DEMO",changed_at:""});
+ render();
+};
+document.getElementById("notice").textContent="DESIGNVORSCHAU · Erfundene Musteraufträge. Die runden Häkchen lassen sich ausprobieren, Änderungen sind nur temporär im Browser und werden nicht gespeichert.";
 render();
 `;
 const html=productionPreview21Html.slice(0,start)+demoScript+productionPreview21Html.slice(end);

@@ -38,9 +38,10 @@ async function checkedIdentity(ctx,db){
  const identity=await ctx.access.getIdentity();
  const email=String(identity?.email??'').trim().toLowerCase();
  if(!email||email.length>254)return null;
- const user=await db.prepare('SELECT role,initials FROM users WHERE email=? AND active=1').bind(email).first();
+ const user=await db.prepare('SELECT role FROM users WHERE email=? AND active=1').bind(email).first();
  if(!user||!ROLES.has(user.role))return null;
- return {email,role:user.role,initials:user.initials||email.slice(0,3).toUpperCase()};
+ const code=await db.prepare('SELECT initials FROM users WHERE email=? AND active=1').bind(email).first();
+ return {email,role:user.role,initials:code?.initials||email.slice(0,3).toUpperCase()};
 }
 export default {
  async fetch(request,env,ctx){

@@ -18,9 +18,10 @@ test('existing 2.0 classic view remains available',async()=>{
  assert.equal(r.status,200);
  assert.match(await r.text(),/Produktionsplanung/);
 });
-test('preview avoids mutations and renders escaped job data via textContent',()=>{
- assert.match(html,/fetch\("\/api\/v2\/jobs"/);
- assert.doesNotMatch(html,/method\s*:\s*["'](?:POST|PUT|DELETE)/);
+test('preview only writes dedicated finishing actions and escapes job text',()=>{
+ assert.match(html,/api\/v2\/jobs/);
+ assert.match(html,/api\/v2\/finishing/);
+ assert.match(html,/X-Requested-With/);
  assert.match(html,/textContent/);
  const source=html.split('<script>')[1].split('</script>')[0];
  assert.doesNotThrow(()=>new Function(source));

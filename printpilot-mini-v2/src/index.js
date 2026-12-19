@@ -24,6 +24,10 @@ function normalizeJob(data){
    if(typeof data.hint!=='string'||data.hint.length>400)return null;
    result.hint=data.hint.trim();
  }
+ if(Object.prototype.hasOwnProperty.call(data,'dueDate')){
+   if(data.dueDate!==''&&!validDate(data.dueDate))return null;
+   result.dueDate=data.dueDate;
+ }
  return result;
 }
 function rowToJob(row){return {...safeJson(row.payload),revision:row.revision,archived:Boolean(row.archived),position:row.position,updatedAt:row.updated_at};}

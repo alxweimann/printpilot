@@ -53,7 +53,7 @@ export default {
   if(!user)return failure(403,'Zugriff verweigert');
   const {method}=request;
   if(method!=='GET'){
-   if(user.role!=='admin'&&!(user.role==='user'&&method==='POST'&&/^\/api\/v2\/jobs\/[^/]+\/steps\/\d+$/.test(url.pathname)))return failure(403,'Nur Lesezugriff');
+   if(user.role!=='admin'&&!(user.role==='user'&&method==='POST'&&(/^\/api\/v2\/jobs\/[^/]+\/steps\/\d+$/.test(url.pathname)||/^\/api\/v2\/jobs\/[^/]+\/comments$/.test(url.pathname))))return failure(403,'Nur Lesezugriff');
    if(request.headers.get('X-Requested-With')!=='PrintPilotMini'||!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return failure(415,'JSON-Anfrage mit Schutzheader erforderlich');
   }
   const path=url.pathname,db=env.DB;
@@ -108,6 +108,35 @@ export default {
     ]);
     if(batch[0].meta?.changes!==1)return failure(409,'Maschine wurde zwischenzeitlich geändert');
     return reply({ok:true});
+   }
+
+   // Append-only job comments: all authenticated roles may read; admin and USER may write.
+   // Author identity always comes from Cloudflare Access, never from client input.
+   const commentMatch=path.match(/^\/api\/v2\/jobs\/([^/]+)\/comments$/);
+   if(commentMatch&&(method==='GET'||method==='POST')){
+     const jobId=decodeURIComponent(commentMatch[1]);
+     if(!jobId||jobId.length>40)return failure(422,'Ungültige Auftragsnummer');
+     const exists=await db.prepare('SELECT id,archived FROM jobs WHERE id=?').bind(jobId).first();
+     if(!exists)return failure(404,'Auftrag nicht gefunden');
+     if(method==='GET'){
+       const rows=await db.prepare('SELECT id,job_id,actor_initials,message,created_at FROM job_comments WHERE job_id=? ORDER BY created_at ASC,id ASC LIMIT 501').bind(jobId).all();
+       if((rows.results||[]).length>500)return failure(409,'Kommentargrenze erreicht, Paginierung erforderlich');
+       return reply({comments:rows.results||[]});
+     }
+     if(user.role!=='admin'&&user.role!=='user')return failure(403,'Nur berechtigte Mitarbeiter');
+     if(exists.archived)return failure(409,'Archivierter Auftrag kann nicht kommentiert werden');
+     const data=await body(request);
+     if(typeof data.message!=='string')return failure(422,'Kommentartext erforderlich');
+     const message=data.message.trim();
+     if(!message||message.length>1500||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(message))return failure(422,'Kommentartext ungültig (maximal 1500 Zeichen)');
+     const id=crypto.randomUUID(),initials=String(user.initials).slice(0,4).toUpperCase();
+     const entry={id,job_id:jobId,actor_initials:initials,message,created_at:new Date().toISOString()};
+     const result=await db.batch([
+       db.prepare('INSERT INTO job_comments(id,job_id,actor,actor_initials,message) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM jobs WHERE id=? AND archived=0)').bind(id,jobId,user.email,initials,message,jobId),
+       db.prepare('INSERT INTO audit_log(event_id,actor,action,entity_type,entity_id,after_json) SELECT ?,?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),user.email,'comment-add','job',jobId,JSON.stringify({commentId:id,initials,message}))
+     ]);
+     if(result[0].meta?.changes!==1)return failure(409,'Auftrag zwischenzeitlich archiviert');
+     return reply({comment:entry},201);
    }
 
    if(path==='/api/v2/finishing'&&method==='GET'){

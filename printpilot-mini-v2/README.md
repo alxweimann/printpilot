@@ -1,6 +1,6 @@
 # PrintPilot Mini 2.0 – isoliertes Backend (Entwicklungsstand)
 
-**Nicht produktiv.** Dieser Ordner liegt nur in `feature/printpilot-mini-v2-secure-backend`.
+**Nicht produktiv.** Die nachfolgenden historischen 2.0-Staging-Anweisungen gelten ausschließlich für `feature/printpilot-mini-v2-secure-backend`. Auf `feature/printpilot-mini-v2-1` niemals diese 2.0-Konfiguration oder deren D1-Datenbank verwenden. Siehe [Materiallager 2.1](MATERIALLAGER-21.md).
 Die laufende PrintPilot-Mini-1.12.1-Oberfläche, ihre bestehende Cloudflare-URL und ihre `localStorage`-Daten bleiben unverändert.
 
 ## Sicherheitskonzept

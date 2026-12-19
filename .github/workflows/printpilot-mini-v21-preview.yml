@@ -6,6 +6,9 @@ on:
     paths:
       - 'printpilot-mini-v2/src/preview-public.js'
       - 'printpilot-mini-v2/src/production-preview-21.js'
+      - 'printpilot-mini-v2/src/material-ui.js'
+      - 'printpilot-mini-v2/src/material-model.js'
+      - 'printpilot-mini-v2/test/materials-21.test.mjs'
       - '.github/workflows/printpilot-mini-v21-preview.yml'
 permissions:
   contents: read
@@ -33,6 +36,7 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           node --check src/preview-public.js
           node --check src/production-preview-21.js
+          npm test
           node --input-type=module -e '
             import worker from "./src/preview-public.js";
             const response=await worker.fetch(new Request("https://demo.invalid/"));
@@ -55,3 +59,6 @@ jobs:
       - name: Smoke test live preview URL
         run: |
           curl --fail --silent --show-error --location --retry 4 --retry-delay 2 --max-time 25             'https://printpilot-mini-v21-preview.alex-weimann.workers.dev/'             | grep -q 'ÖFFENTLICHE DESIGNVORSCHAU'
+          curl --fail --silent --show-error --location --retry 4 --retry-delay 2 --max-time 25 'https://printpilot-mini-v21-preview.alex-weimann.workers.dev/materials' -o /tmp/material-preview.html
+          grep -q 'ÖFFENTLICHE DESIGNVORSCHAU' /tmp/material-preview.html
+          grep -q 'const DEMO=true' /tmp/material-preview.html

@@ -69,7 +69,9 @@ jobs:
                grep -q 'const DEMO=true' /tmp/material-preview.html &&
                curl --fail --silent --show-error --location --max-time 25 'https://printpilot-mini-v21-preview.alex-weimann.workers.dev/purchases' -o /tmp/purchase-preview.html &&
                grep -q 'const DEMO=true' /tmp/purchase-preview.html &&
-               grep -q 'Bestellwesen' /tmp/purchase-preview.html; then
+               grep -q 'Bestellwesen' /tmp/purchase-preview.html &&
+               grep -q 'Sammelbestellungen' /tmp/purchase-preview.html &&
+               grep -q 'MUSTERDOKUMENT' /tmp/purchase-preview.html; then
               echo "All preview routes verified"
               exit 0
             fi

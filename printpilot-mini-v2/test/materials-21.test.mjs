@@ -14,7 +14,7 @@ const context=(role='admin')=>({access:{getIdentity:async()=>({email:role+'@exam
 function makeDb(){
  const sql=new DatabaseSync(':memory:');
  sql.exec('PRAGMA foreign_keys=ON');
- for(const name of ['0001_initial','0002_preview21','0003_job_comments','0004_materials','0005_material_details','0006_purchasing'])sql.exec(readFileSync(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
+ for(const name of ['0001_initial','0002_preview21','0003_job_comments','0004_materials','0005_material_details','0006_purchasing','0007_purchase_groups'])sql.exec(readFileSync(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
  for(const [role,initials] of [['admin','AW'],['user','MW'],['display','TV']])sql.prepare('INSERT INTO users(email,role,initials) VALUES(?,?,?)').run(role+'@example.test',role,initials);
  const db={
   prepare(source){

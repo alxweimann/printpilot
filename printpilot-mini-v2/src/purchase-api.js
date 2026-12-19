@@ -7,9 +7,9 @@ const get=(db,table,id)=>db.prepare('SELECT * FROM '+table+' WHERE id=?').bind(i
 const event=(db,o,action,status,note,u)=>db.prepare('INSERT INTO purchase_events(order_id,action,status,note,actor,actor_initials) SELECT ?,?,?,?,?,? WHERE changes()=1').bind(o,action,status,note,u.email,u.initials);
 const audit=(db,action,id,data,u)=>db.prepare("INSERT INTO audit_log(event_id,actor,action,entity_type,entity_id,after_json) SELECT ?,?,?,?,?,? WHERE changes()=1").bind(crypto.randomUUID(),u.email,action,'purchase',id,JSON.stringify(data));
 function supplier(data){
- const name=cleanText(data.name,120),contact=cleanText(data.contact??'',100,false),email=cleanText(data.email??'',160,false),phone=cleanText(data.phone??'',80,false),customer_no=cleanText(data.customer_no??'',80,false),notes=cleanText(data.notes??'',400,false,true);
- if(!name||[contact,email,phone,customer_no,notes].some(x=>x===null)||(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))return null;
- return {name,contact,email,phone,customer_no,notes};
+ const name=cleanText(data.name,120),contact=cleanText(data.contact??'',100,false),email=cleanText(data.email??'',160,false),phone=cleanText(data.phone??'',80,false),customer_no=cleanText(data.customer_no??'',80,false),notes=cleanText(data.notes??'',400,false,true),address=cleanText(data.address??'',400,false,true);
+ if(!name||[contact,email,phone,customer_no,notes,address].some(x=>x===null)||(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))return null;
+ return {name,contact,email,phone,customer_no,notes,address};
 }
 function cents(value){
  if(typeof value!=='string'&&typeof value!=='number')return null;
@@ -26,26 +26,63 @@ function orderPublic(o,role){
  if(role!=='admin'){delete rest.price_cents;delete rest.basis_milli}
  return rest;
 }
+function groupPublic(g,admin){
+ const {selection_json,created_by,changed_by,supplier_revision,...data}=g;
+ data.position_count=JSON.parse(selection_json).length;
+ if(!admin){for(const k of ['customer_no','contact','email','phone','address','delivery_address','note','change_note'])delete data[k]}
+ return data;
+}
+const groupConflict=e=>/Sammelbestellung:|UNIQUE constraint failed: purchase_group/i.test(String(e?.message||e));
 export async function purchaseApi(req,db,u,readBody){
  const url=new URL(req.url),path=url.pathname,method=req.method,admin=u.role==='admin';
  if(path===P&&method==='GET'){
-  const [materials,suppliers,offers,orders]=await Promise.all([
+  const [materials,suppliers,offers,orders,groups]=await Promise.all([
    db.prepare(`SELECT m.id,m.sku,m.name,m.category,m.unit,m.stock_milli,m.minimum_milli,COALESCE((SELECT SUM(o.quantity_milli-o.received_milli) FROM purchase_orders o WHERE o.material_id=m.id AND o.status IN ${open}),0) AS pending_milli FROM materials m ORDER BY m.name COLLATE NOCASE LIMIT 2001`).all(),
    db.prepare('SELECT * FROM purchase_suppliers ORDER BY name COLLATE NOCASE LIMIT 1001').all(),
    db.prepare('SELECT * FROM purchase_offers LIMIT 5001').all(),
-   db.prepare('SELECT * FROM purchase_orders ORDER BY created_at DESC,id DESC LIMIT 2001').all()
+   db.prepare('SELECT o.*,l.group_id,l.position AS group_position,l.material_name AS document_name,l.material_sku AS document_sku,l.material_detail AS document_detail FROM purchase_orders o LEFT JOIN purchase_group_lines l ON l.order_id=o.id ORDER BY o.created_at DESC,o.id DESC LIMIT 2001').all(),
+   db.prepare('SELECT * FROM purchase_groups ORDER BY created_at DESC,id DESC LIMIT 1001').all()
   ]);
-  if(materials.results.length>2000||suppliers.results.length>1000||offers.results.length>5000||orders.results.length>2000)return fail(409,'Bestellübersicht benötigt Paginierung – keine unvollständige Anzeige');
-  return json({materials:materials.results,suppliers:suppliers.results.map(s=>admin?s:({id:s.id,name:s.name})),offers:offers.results.map(o=>admin?o:({id:o.id,supplier_id:o.supplier_id,material_id:o.material_id,supplier_sku:o.supplier_sku})),orders:orders.results.map(o=>orderPublic(o,u.role))});
+  if(materials.results.length>2000||suppliers.results.length>1000||offers.results.length>5000||orders.results.length>2000||groups.results.length>1000)return fail(409,'Bestellübersicht benötigt Paginierung – keine unvollständige Anzeige');
+  return json({materials:materials.results,suppliers:suppliers.results.map(s=>admin?s:({id:s.id,name:s.name})),offers:offers.results.map(o=>admin?o:({id:o.id,supplier_id:o.supplier_id,material_id:o.material_id,supplier_sku:o.supplier_sku})),orders:orders.results.map(o=>orderPublic(o,u.role)),groups:groups.results.map(g=>groupPublic(g,admin))});
+ }
+ // The group is a frozen document over existing approved positions, not another demand.
+ if(path===P+'/groups'&&method==='POST'){
+  if(!admin)return fail(403,'Nur Administratoren dürfen Sammelbestellungen erstellen');
+  const d=await readBody(req),note=cleanText(d.note??'',300,false,true),delivery_address=cleanText(d.delivery_address??'',400,false,true);
+  if(!idOK(d.supplier_id)||!Number.isSafeInteger(d.supplierRevision)||note===null||delivery_address===null||!Array.isArray(d.lines)||d.lines.length<2||d.lines.length>30||
+   d.lines.some(l=>!l||!idOK(l.id)||!Number.isSafeInteger(l.revision)||l.revision<1)||new Set(d.lines.map(l=>l.id)).size!==d.lines.length)return fail(422,'Zwei bis 30 unterschiedliche freigegebene Positionen erforderlich');
+  const id=crypto.randomUUID(),number='SB-'+id.replaceAll('-','').slice(0,12).toUpperCase();
+  try{
+   const result=await db.prepare(`INSERT INTO purchase_groups(id,group_no,supplier_id,supplier_name,customer_no,contact,email,phone,address,supplier_revision,selection_json,note,delivery_address,created_by,created_initials,changed_by,changed_initials)
+    SELECT ?,?,s.id,s.name,s.customer_no,s.contact,s.email,s.phone,s.address,s.revision,?,?,?,?,?,?,? FROM purchase_suppliers s WHERE s.id=? AND s.revision=? RETURNING id`).bind(
+    id,number,JSON.stringify(d.lines.map(({id,revision})=>({id,revision}))),note,delivery_address,u.email,u.initials,u.email,u.initials,d.supplier_id,d.supplierRevision).first();
+   if(!result)return fail(409,'Lieferant zwischenzeitlich geändert – bitte aktualisieren');
+  }catch(e){if(groupConflict(e))return fail(409,'Positionen geändert, bereits gebündelt oder nicht vom selben Lieferanten');throw e}
+  return json({group:groupPublic(await get(db,'purchase_groups',id),true)},201);
+ }
+ const groupMatch=path.match(/^\/api\/v2\/purchases\/groups\/([^/]+)\/(order|cancel)$/);
+ if(groupMatch&&method==='POST'){
+  if(!admin)return fail(403,'Nur Administratoren dürfen Sammelbestellungen ändern');
+  const [,id,action]=groupMatch;if(!idOK(id))return fail(404,'Sammelbestellung nicht gefunden');
+  const d=await readBody(req),g=await get(db,'purchase_groups',id);if(!g)return fail(404,'Sammelbestellung nicht gefunden');
+  const note=cleanText(d.note??'',300,action==='cancel',true);if(note===null)return fail(422,'Begründung oder Anmerkung ungültig');
+  if(d.revision!==g.revision)return fail(409,'Sammelbestellung zwischenzeitlich geändert');
+  const status=action==='order'?'ordered':'cancelled';
+  try{
+   const r=await db.prepare('UPDATE purchase_groups SET status=?,revision=revision+1,changed_by=?,changed_initials=?,changed_at=CURRENT_TIMESTAMP,change_note=? WHERE id=? AND revision=? RETURNING id').bind(status,u.email,u.initials,note,id,g.revision).first();
+   if(!r)return fail(409,'Sammelbestellung zwischenzeitlich geändert');
+  }catch(e){if(groupConflict(e))return fail(409,'Statuswechsel nicht möglich – bereits gebucht oder geändert');throw e}
+  return json({group:groupPublic(await get(db,'purchase_groups',id),true)});
  }
  const sup=path.match(/^\/api\/v2\/purchases\/suppliers(?:\/([^/]+))?$/);
  if(sup&&((!sup[1]&&method==='POST')||(sup[1]&&method==='PUT'))){
   if(!admin)return fail(403,'Nur Administratoren verwalten Lieferanten');
-  const data=await readBody(req),s=supplier(data);if(!s)return fail(422,'Lieferantendaten ungültig');
+  const data=await readBody(req);if(sup[1]&&idOK(sup[1])&&data.address===undefined){const old=await get(db,'purchase_suppliers',sup[1]);data.address=old?.address??''}const s=supplier(data);if(!s)return fail(422,'Lieferantendaten ungültig');
   const id=sup[1]||crypto.randomUUID();
   if(sup[1]&&!idOK(id))return fail(404,'Lieferant nicht gefunden');
   if(sup[1]&&!Number.isSafeInteger(data.revision))return fail(422,'Revision erforderlich');
-  const statement=sup[1]?db.prepare('UPDATE OR IGNORE purchase_suppliers SET name=?,contact=?,email=?,phone=?,customer_no=?,notes=?,revision=revision+1 WHERE id=? AND revision=?').bind(s.name,s.contact,s.email,s.phone,s.customer_no,s.notes,id,data.revision):db.prepare('INSERT OR IGNORE INTO purchase_suppliers(id,name,contact,email,phone,customer_no,notes) VALUES(?,?,?,?,?,?,?)').bind(id,s.name,s.contact,s.email,s.phone,s.customer_no,s.notes);
+  const statement=sup[1]?db.prepare('UPDATE OR IGNORE purchase_suppliers SET name=?,contact=?,email=?,phone=?,customer_no=?,notes=?,address=?,revision=revision+1 WHERE id=? AND revision=?').bind(s.name,s.contact,s.email,s.phone,s.customer_no,s.notes,s.address,id,data.revision):db.prepare('INSERT OR IGNORE INTO purchase_suppliers(id,name,contact,email,phone,customer_no,notes,address) VALUES(?,?,?,?,?,?,?,?)').bind(id,s.name,s.contact,s.email,s.phone,s.customer_no,s.notes,s.address);
   const r=await db.batch([statement,audit(db,sup[1]?'supplier-edit':'supplier-create',id,s,u)]);
   if(r[0].meta?.changes!==1)return fail(409,'Lieferantenname vergeben oder Daten zwischenzeitlich geändert');
   return json({supplier:await get(db,'purchase_suppliers',id)},sup[1]?200:201);
@@ -92,6 +129,7 @@ export async function purchaseApi(req,db,u,readBody){
  }
  if(method!=='POST')return fail(405,'Methode nicht erlaubt');
  if(!admin)return fail(403,'Nur Administratoren dürfen Bestellstatus und Wareneingänge ändern');
+ if(['order','cancel'].includes(action)&&await db.prepare('SELECT group_id FROM purchase_group_lines WHERE order_id=?').bind(id).first())return fail(409,'Status bitte über die Sammelbestellung ändern');
  const d=await readBody(req);if(d.revision!==o.revision)return fail(409,'Bestellung zwischenzeitlich geändert – bitte aktualisieren');
  const note=cleanText(d.note??'',action==='receipt'?200:300,['reject','cancel'].includes(action),true);if(note===null)return fail(422,'Begründung oder Anmerkung ungültig');
  if(action==='receipt'){

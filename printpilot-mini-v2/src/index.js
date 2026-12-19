@@ -3,7 +3,7 @@ import {productionHtml} from './production-ui.js';
 import {productionPreview21Html} from './production-preview-21.js';
 // PrintPilot Mini 2.0 — isolated staging API. Fail closed without Cloudflare Access.
 const STATUSES = new Set(['Neu / ungeprüft','Daten fehlen','Auftragstasche fehlt','In Korrektur','Wartet auf Freigabe','Freigegeben','In Produktion','Weiterverarbeitung','Fertig','Problem / Verzögerung']);
-const ROLES = new Set(['admin','display']);
+const ROLES = new Set(['admin','user','display']);
 const WRITE_HEADERS = {'content-type':'application/json; charset=utf-8','cache-control':'no-store'};
 function reply(data,status=200){return new Response(JSON.stringify(data),{status,headers:WRITE_HEADERS});}
 function failure(status,message){return reply({error:message},status);}
@@ -38,9 +38,9 @@ async function checkedIdentity(ctx,db){
  const identity=await ctx.access.getIdentity();
  const email=String(identity?.email??'').trim().toLowerCase();
  if(!email||email.length>254)return null;
- const user=await db.prepare('SELECT role FROM users WHERE email=? AND active=1').bind(email).first();
+ const user=await db.prepare('SELECT role,initials FROM users WHERE email=? AND active=1').bind(email).first();
  if(!user||!ROLES.has(user.role))return null;
- return {email,role:user.role};
+ return {email,role:user.role,initials:user.initials||email.slice(0,3).toUpperCase()};
 }
 export default {
  async fetch(request,env,ctx){
@@ -52,7 +52,7 @@ export default {
   if(!user)return failure(403,'Zugriff verweigert');
   const {method}=request;
   if(method!=='GET'){
-   if(user.role!=='admin')return failure(403,'Nur Lesezugriff');
+   if(user.role!=='admin'&&!(user.role==='user'&&method==='POST'&&/^\/api\/v2\/jobs\/[^/]+\/steps\/\d+$/.test(url.pathname)))return failure(403,'Nur Lesezugriff');
    if(request.headers.get('X-Requested-With')!=='PrintPilotMini'||!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return failure(415,'JSON-Anfrage mit Schutzheader erforderlich');
   }
   const path=url.pathname,db=env.DB;
@@ -107,6 +107,36 @@ export default {
     ]);
     if(batch[0].meta?.changes!==1)return failure(409,'Maschine wurde zwischenzeitlich geändert');
     return reply({ok:true});
+   }
+
+   if(path==='/api/v2/finishing'&&method==='GET'){
+     const rows=await db.prepare('SELECT job_id,step_index,completed,actor,actor_initials,changed_at FROM finishing_steps ORDER BY job_id,step_index LIMIT 150001').all();
+     if((rows.results||[]).length>150000)return failure(409,'Zu viele Verarbeitungsschritte');
+     return reply({steps:rows.results||[]});
+   }
+   const stepMatch=path.match(/^\/api\/v2\/jobs\/([^/]+)\/steps\/(\d+)$/);
+   if(stepMatch&&method==='POST'){
+     if(user.role!=='admin'&&user.role!=='user')return failure(403,'Nur berechtigte Mitarbeiter');
+     const jobId=decodeURIComponent(stepMatch[1]),stepIndex=Number(stepMatch[2]);
+     if(!jobId||jobId.length>40||!Number.isSafeInteger(stepIndex)||stepIndex<0||stepIndex>=30)return failure(422,'Ungültiger Verarbeitungsschritt');
+     const data=await body(request);
+     if(typeof data.completed!=='boolean')return failure(422,'Erledigt-Status erforderlich');
+     const job=await db.prepare('SELECT id,payload,archived FROM jobs WHERE id=?').bind(jobId).first();
+     if(!job)return failure(404,'Auftrag nicht gefunden');
+     if(job.archived)return failure(409,'Archivierter Auftrag');
+     const parsed=safeJson(job.payload),steps=parsed?.steps;
+     if(!Array.isArray(steps)||stepIndex>=steps.length)return failure(422,'Verarbeitungsschritt nicht vorhanden');
+     const was=await db.prepare('SELECT completed,actor,actor_initials,changed_at FROM finishing_steps WHERE job_id=? AND step_index=?').bind(jobId,stepIndex).first();
+     const oldCompleted=was?.completed===1;
+     if(oldCompleted===data.completed)return reply({ok:true,unchanged:true,stepIndex,completed:data.completed,actor:was?.actor||null,initials:was?.actor_initials||null,changedAt:was?.changed_at||null});
+     const initials=String(user.initials).slice(0,4).toUpperCase(),id=crypto.randomUUID();
+     const after={jobId,stepIndex,name:steps[stepIndex],completed:data.completed,actor:user.email,initials};
+     const result=await db.batch([
+       db.prepare('INSERT INTO finishing_steps(job_id,step_index,completed,actor,actor_initials,changed_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(job_id,step_index) DO UPDATE SET completed=excluded.completed,actor=excluded.actor,actor_initials=excluded.actor_initials,changed_at=CURRENT_TIMESTAMP WHERE completed<>excluded.completed').bind(jobId,stepIndex,data.completed?1:0,user.email,initials),
+       db.prepare('INSERT INTO audit_log(event_id,actor,action,entity_type,entity_id,before_json,after_json) SELECT ?,?,?,?,?,?,? WHERE changes()=1').bind(id,user.email,'finishing-toggle','job',jobId,JSON.stringify({jobId,stepIndex,completed:oldCompleted}),JSON.stringify(after))
+     ]);
+     if(result[0].meta?.changes!==1)return failure(409,'Verarbeitungsschritt wurde zwischenzeitlich geändert');
+     return reply({ok:true,stepIndex,completed:data.completed,actor:user.email,initials,changedAt:new Date().toISOString()});
    }
 
    if(path==='/api/v2/audit'&&method==='GET'){

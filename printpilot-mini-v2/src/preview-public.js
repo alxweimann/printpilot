@@ -44,7 +44,7 @@ board.addEventListener("click",function(event){
  var current=finishing.get(id+":"+index);
  toggleStep(id,index,!(current&&current.completed===1));
 },true);
-document.getElementById("notice").textContent="DESIGNVORSCHAU · Erfundene Musteraufträge. Die runden Häkchen lassen sich ausprobieren, Änderungen sind nur temporär im Browser und werden nicht gespeichert.";
+document.getElementById("notice").textContent="ÖFFENTLICHE DESIGNVORSCHAU · Erfundene Musteraufträge. Die runden Häkchen lassen sich ausprobieren, Änderungen sind nur temporär im Browser und werden nicht gespeichert.";
 render();
 `;
 const html=productionPreview21Html.slice(0,start)+demoScript+productionPreview21Html.slice(end);

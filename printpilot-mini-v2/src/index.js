@@ -18,7 +18,13 @@ function normalizeJob(data){
  if(!Array.isArray(steps)||steps.length>30||steps.some(v=>typeof v!=='string'||v.length>80))return null;
  const quantity=String(data.quantity??''),machine=String(data.machine??''),notes=String(data.notes??'');
  if(quantity.length>50||machine.length>120||notes.length>500)return null;
- return {id,customer,product,date,status:data.status,steps,quantity,machine,notes,fixed:data.fixed===true};
+ // Optional 2.1 field: do not erase it when a legacy 2.0 editor omits it.
+ const result={id,customer,product,date,status:data.status,steps,quantity,machine,notes,fixed:data.fixed===true};
+ if(Object.prototype.hasOwnProperty.call(data,'hint')){
+   if(typeof data.hint!=='string'||data.hint.length>400)return null;
+   result.hint=data.hint.trim();
+ }
+ return result;
 }
 function rowToJob(row){return {...safeJson(row.payload),revision:row.revision,archived:Boolean(row.archived),position:row.position,updatedAt:row.updated_at};}
 function audit(db,actor,action,id,before,after){return db.prepare('INSERT INTO audit_log(event_id,actor,action,entity_type,entity_id,before_json,after_json) SELECT ?,?,?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),actor,action,'job',id,before?JSON.stringify(before):null,after?JSON.stringify(after):null);}

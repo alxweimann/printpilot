@@ -25,11 +25,12 @@ dialog{background:linear-gradient(145deg,#243244,#182230);color:#f3f6fa;border:1
 <dialog id="editor" aria-labelledby="editorTitle"><div class="dialog-head"><h2 id="editorTitle">Artikel anlegen</h2><button class="btn close" data-close="editor" aria-label="Schließen">×</button></div><form id="article"><div class="form-grid"><label class="field">Artikelnummer<input name="sku" maxlength="60" required></label><label class="field">Bezeichnung<input name="name" maxlength="160" required></label><label class="field">Kategorie<select name="category" required></select></label><label class="field">Lagerort<input name="location" maxlength="100" required></label><label class="field">Mengeneinheit<select name="unit" required></select></label><label class="field">Mindestbestand<input name="minimum" type="number" min="0" max="1000000000" step="0.001" required value="0"></label></div><p class="sub" id="unitHint">Der Anfangsbestand ist 0. Den tatsächlichen Bestand über einen Wareneingang erfassen.</p><p id="articleError" class="error" role="alert"></p><div class="footer"><button class="btn" type="button" data-close="editor">Abbrechen</button><button type="submit" class="btn primary">Speichern</button></div></form></dialog>
 <script>${materialModelScript}
 const DEMO=${demo};
-(${materialClient.toString()})();
+${materialClientScript}
 </script></body></html>`;
 }
 
-function materialClient(){
+// Keep the browser program as literal source, independent of Wrangler/esbuild transforms.
+const materialClientScript=String.raw`(function materialClient(){
  const $=id=>document.getElementById(id);
  const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
  const categoryColors=['#abd6f0','#b6e4ce','#cec5f0','#f8ccad','#efb9c9'];
@@ -173,4 +174,4 @@ function materialClient(){
  for(const id of ['detail','editor'])$(id).addEventListener('cancel',e=>{if(busy)e.preventDefault()});
  $('detail').addEventListener('close',()=>{active=null;historyToken++;detailToken++});
  refresh();
-}
+})();`;

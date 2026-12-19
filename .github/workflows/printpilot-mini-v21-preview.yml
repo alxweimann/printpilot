@@ -58,7 +58,16 @@ jobs:
         run: npx wrangler deploy --config wrangler-v21-preview.json
       - name: Smoke test live preview URL
         run: |
-          curl --fail --silent --show-error --location --retry 4 --retry-delay 2 --max-time 25             'https://printpilot-mini-v21-preview.alex-weimann.workers.dev/'             | grep -q 'ÖFFENTLICHE DESIGNVORSCHAU'
-          curl --fail --silent --show-error --location --retry 4 --retry-delay 2 --max-time 25 'https://printpilot-mini-v21-preview.alex-weimann.workers.dev/materials' -o /tmp/material-preview.html
-          grep -q 'ÖFFENTLICHE DESIGNVORSCHAU' /tmp/material-preview.html
-          grep -q 'const DEMO=true' /tmp/material-preview.html
+          for attempt in 1 2 3 4 5 6; do
+            if curl --fail --silent --show-error --location --max-time 25 'https://printpilot-mini-v21-preview.alex-weimann.workers.dev/' -o /tmp/timeline-preview.html &&
+               grep -q 'ÖFFENTLICHE DESIGNVORSCHAU' /tmp/timeline-preview.html &&
+               curl --fail --silent --show-error --location --max-time 25 'https://printpilot-mini-v21-preview.alex-weimann.workers.dev/materials' -o /tmp/material-preview.html &&
+               grep -q 'ÖFFENTLICHE DESIGNVORSCHAU' /tmp/material-preview.html &&
+               grep -q 'const DEMO=true' /tmp/material-preview.html; then
+              echo "Both preview routes verified"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Preview smoke test failed"
+          exit 1

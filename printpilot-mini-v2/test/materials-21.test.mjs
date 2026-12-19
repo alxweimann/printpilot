@@ -4,6 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import worker from '../src/index.js';
 import demo from '../src/preview-public.js';
+import {materialModelScript,CATEGORIES,UNITS,WHOLE_UNITS,MAX_MILLI,cleanText,toMilli,validateArticle,validateMovement} from '../src/material-model.js';
 import {materialHtml} from '../src/material-ui.js';
 import {productionPreview21Html} from '../src/production-preview-21.js';
 
@@ -127,4 +128,10 @@ test('public material demo uses only examples, denies API and keeps network disa
  assert.equal((await demo.fetch(req('/materials','POST',{}))).status,405);
  for(const html of [h,materialHtml(false)])assert.doesNotThrow(()=>new Function(html.split('<script>')[1].split('</script>')[0]));
  assert.match(productionPreview21Html,/href="\/materials"/);assert.match(productionPreview21Html,/dark-timeline/);
+});
+
+test('browser validation source matches backend and is independent of bundler function serialization',()=>{
+ const expected=[CATEGORIES,UNITS,WHOLE_UNITS,MAX_MILLI].map((v,i)=>'const '+['CATEGORIES','UNITS','WHOLE_UNITS','MAX_MILLI'][i]+'='+JSON.stringify(v)+';').join('\n')+'\n'+[cleanText,toMilli,validateArticle,validateMovement].map(f=>f.toString()).join('\n');
+ assert.equal(materialModelScript,expected);
+ assert.doesNotMatch(materialHtml(true),/\b__name\(/);
 });

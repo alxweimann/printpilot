@@ -28,7 +28,24 @@ finishing=new Map([
  ["27145:0",{completed:1,actor_initials:"AW",changed_at:"2026-12-19 09:15:00"}],
  ["27149:0",{completed:1,actor_initials:"MW",changed_at:"2026-12-19 10:42:00"}]
 ]);
-canCheck=true;isAdmin=false;
+canCheck=true;canComment=true;isAdmin=false;
+commentCache.set("27145",[
+ {id:"demo-c1",actor_initials:"AW",message:"Bitte 100 Exemplare separat auf A4 falzen.",created_at:"2026-12-19 08:14:00"},
+ {id:"demo-c2",actor_initials:"MW",message:"Druck ist fertig. Wir legen die 100 Stück separat bereit.",created_at:"2026-12-19 09:06:00"}
+]);
+commentCache.set("27149",[
+ {id:"demo-c3",actor_initials:"MW",message:"50 Exemplare bitte ungefalzt lassen.",created_at:"2026-12-19 10:15:00"}
+]);
+loadComments=function(id){
+ var items=commentCache.get(String(id))||[];
+ var feed=document.getElementById("commentsFeed");
+ if(detailId===String(id)&&feed)paintComments(feed,items);
+};
+postComment=async function(id,message){
+ var entry={id:"local-"+Date.now(),job_id:String(id),actor_initials:"DEMO",message:message,created_at:new Date().toISOString()};
+ var items=commentCache.get(String(id))||[];items.push(entry);commentCache.set(String(id),items);
+ return {comment:entry};
+};
 toggleStep=function(id,index,completed){
  finishing.set(id+":"+index,{completed:completed?1:0,actor_initials:"DEMO",changed_at:""});
  render();
@@ -44,7 +61,7 @@ board.addEventListener("click",function(event){
  var current=finishing.get(id+":"+index);
  toggleStep(id,index,!(current&&current.completed===1));
 },true);
-document.getElementById("notice").textContent="ÖFFENTLICHE DESIGNVORSCHAU · Erfundene Musteraufträge. Die runden Häkchen lassen sich ausprobieren, Änderungen sind nur temporär im Browser und werden nicht gespeichert.";
+document.getElementById("notice").textContent="ÖFFENTLICHE DESIGNVORSCHAU · Erfundene Musteraufträge. Runde Häkchen und Auftragskommentare lassen sich ausprobieren. Änderungen sind nur temporär im Browser und werden nicht gespeichert.";
 render();
 `;
 const html=productionPreview21Html.slice(0,start)+demoScript+productionPreview21Html.slice(end);

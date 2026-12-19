@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync,readdirSync} from 'node:fs';
+import worker,{TEST_HOST,TEST_MARKER} from '../src/test-worker-21.js';
+const api='/api/v2/test/modules';
+function setup(){
+ const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
+ const dir=new URL('../migrations/',import.meta.url);
+ for(const file of readdirSync(dir).filter(x=>x.endsWith('.sql')).sort())sql.exec(readFileSync(new URL(file,dir),'utf8'));
+ sql.exec(readFileSync(new URL('../scripts/v21-test-seed.sql',import.meta.url),'utf8'));
+ for(const [role,id] of [['admin','owner'],['admin','admin'],['user','user'],['display','display']])sql.prepare('INSERT INTO users(email,role,initials) VALUES(?,?,?)').run(id+'@example.test',role,id.slice(0,2).toUpperCase()+id.slice(-1).toUpperCase());
+ sql.exec("INSERT INTO test_superadmins(email) VALUES('owner@example.test')");
+ const db={prepare(source){let args=[];const stmt=sql.prepare(source);return {bind(...values){args=values;return this},async first(){return stmt.get(...args)||null},async all(){return {results:stmt.all(...args)}},async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}}}},async batch(stmts){sql.exec('BEGIN');try{const results=[];for(const stmt of stmts)results.push(await stmt.run());sql.exec('COMMIT');return results}catch(e){sql.exec('ROLLBACK');throw e}}};
+ const call=(path='/',method='GET',data,role='owner',opts={})=>worker.fetch(new Request('https://'+(opts.host??TEST_HOST)+path,{method,headers:{'CF-Access-Authenticated-User-Email':'owner@example.test',...(method==='GET'?{}:{'content-type':'application/json',...(opts.noHeader?{}:{'X-Requested-With':'PrintPilotMini'})})},body:data===undefined?undefined:JSON.stringify(data)}),{DB:db,PRINTPILOT_TEST_ENV:opts.marker??TEST_MARKER},role?{access:{getIdentity:async()=>({email:role+'@example.test'})}}:{});
+ return {sql,call};
+}
+async function config(s){const r=await s.call(api);assert.equal(r.status,200);return r.json();}
+async function update(s,changes){const c=await config(s);return s.call(api,'PUT',{revision:c.revision,modules:{...c.modules,...changes}});}
+test('test worker fails closed for wrong host, marker, anonymous, forged header, unknown or inactive users',async()=>{
+ const s=setup();try{
+ assert.equal((await s.call('/', 'GET',undefined,'owner',{host:'prod.example.test'})).status,404);
+ assert.equal((await s.call('/', 'GET',undefined,'owner',{marker:'wrong'})).status,503);
+ assert.equal((await s.call('/', 'GET',undefined,null)).status,403);
+ assert.equal((await s.call('/', 'GET',undefined,'unknown')).status,403);
+ s.sql.exec("UPDATE users SET active=0 WHERE email='owner@example.test'");
+ assert.equal((await s.call('/settings')).status,403);
+ }finally{s.sql.close()}
+});
+test('only explicit superadmin can view and update module administration, never regular admin/user/display',async()=>{
+ const s=setup();try{
+ const config0=await config(s),page=await s.call('/settings');assert.equal(page.status,200);assert.match(await page.text(),/SUPERADMIN · 2.1 TEST/);
+ for(const role of ['admin','user','display']){
+  assert.equal((await s.call('/settings','GET',undefined,role)).status,403);
+  assert.equal((await s.call(api,'GET',undefined,role)).status,403);
+  assert.equal((await s.call(api,'PUT',config0,role)).status,403);
+  assert.doesNotMatch(await (await s.call('/preview-21','GET',undefined,role)).text(),/Modulverwaltung · SUPERADMIN/);
+ }
+ assert.equal((await s.call(api,'PUT',config0,'owner',{noHeader:true})).status,415);
+ assert.equal((await s.call(api,'PUT',{revision:1,modules:{...config0.modules,extra:true}})).status,422);
+ const r=await s.call('/');assert.equal(r.status,200);assert.match(r.headers.get('x-robots-tag'),/noindex/);const h=await r.text();assert.match(h,/dark-timeline/);assert.match(h,/Modulverwaltung · SUPERADMIN/);
+ }finally{s.sql.close()}
+});
+test('disabling modules blocks UI, API reads and writes; reenable restores untouched data',async()=>{
+ const s=setup();try{
+ const c=await config(s);assert.deepEqual(c.modules,{production:true,comments:true,materials:true,purchases:true,messenger:false});
+ assert.equal((await update(s,{production:false,comments:false,materials:false,purchases:false})).status,200);
+ for(const path of ['/preview-21','/classic','/materials','/purchases','/api/v2/jobs','/api/v2/jobs/TEST-001/comments','/api/v2/machines','/api/v2/finishing','/api/v2/materials','/api/v2/purchases','/api/v2/audit']){
+  for(const role of ['owner','user','display'])assert.equal((await s.call(path,'GET',undefined,role)).status,403,path);
+ }
+ for(const path of ['/api/v2/jobs/TEST-001/comments','/api/v2/materials','/api/v2/purchases/orders'])assert.equal((await s.call(path,'POST',{message:'Kein Eintrag'})).status,403);
+ assert.match(await (await s.call('/')).text(),/Keine Module freigeschaltet/);
+ assert.equal((await s.call('/settings')).status,200);
+ assert.equal(s.sql.prepare('SELECT count(*) n FROM jobs').get().n,3);
+ assert.equal(s.sql.prepare('SELECT count(*) n FROM job_comments').get().n,1);
+ assert.equal(s.sql.prepare('SELECT count(*) n FROM materials').get().n,3);
+ assert.equal(s.sql.prepare('SELECT count(*) n FROM purchase_offers').get().n,3);
+ assert.equal((await update(s,{production:true,comments:true,materials:true,purchases:true})).status,200);
+ assert.equal((await s.call('/api/v2/jobs')).status,200);
+ assert.equal((await (await s.call('/api/v2/jobs/TEST-001/comments')).json()).comments.length,1);
+ assert.equal((await s.call('/api/v2/materials')).status,200);
+ assert.equal((await s.call('/api/v2/purchases')).status,200);
+ assert.equal(s.sql.prepare("SELECT count(*) n FROM audit_log WHERE action='module-config-update'").get().n,2);
+ }finally{s.sql.close()}
+});
+test('dependencies, revision conflicts, navigation and messenger safety gate',async()=>{
+ const s=setup();try{
+ const start=await config(s);
+ assert.equal((await update(s,{production:false})).status,422);
+ assert.equal((await update(s,{materials:false})).status,422);
+ assert.equal((await update(s,{comments:false,purchases:false})).status,200);
+ assert.equal((await s.call(api,'PUT',start)).status,409);
+ const h=await (await s.call('/preview-21')).text();assert.doesNotMatch(h,/body\.append\(commentsPanel\(j\)\)/);assert.doesNotMatch(h,/href="\/purchases"/);
+ assert.equal((await s.call('/api/v2/jobs/TEST-001/comments')).status,403);
+ assert.equal((await s.call('/api/v2/jobs')).status,200);
+ assert.equal((await s.call('/messenger')).status,403);
+ assert.equal((await update(s,{messenger:true})).status,200);
+ assert.equal((await s.call('/messenger')).status,200);
+ assert.equal((await s.call('/api/v2/messenger')).status,503);
+ assert.equal((await s.call('/api/v2/messenger/rooms','POST',{})).status,503);
+ assert.equal((await s.call('/messenger','GET',undefined,'display')).status,403);
+ }finally{s.sql.close()}
+});

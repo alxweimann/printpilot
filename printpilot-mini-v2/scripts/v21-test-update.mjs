@@ -40,8 +40,8 @@ async function verify(){
  ensure(Array.isArray(app.destinations)&&app.destinations.length===1&&app.destinations[0].type==='worker'&&app.destinations[0].worker_id===WORKER,'Test access destination mismatch');
  const policies=await list('/access/apps/'+app.id+'/policies',access);
  ensure(policies.length===1&&policies[0].decision==='allow'&&policies[0].include?.length===1&&policies[0].include[0]?.email?.email?.toLowerCase()===owner&&!policies[0].exclude?.length,'Single-owner policy not verified');
- const q=(await api('/d1/database/'+ID+'/query',{method:'POST',body:{sql:"SELECT marker,(SELECT count(*) FROM users) AS users,(SELECT count(*) FROM users u JOIN test_superadmins s ON s.email=u.email WHERE u.email=? AND u.active=1 AND u.role='admin') AS owner,(SELECT revision FROM test_module_config WHERE id=1) AS revision FROM printpilot_test_environment WHERE id=1",params:[owner]}})).result?.[0]?.results?.[0];
- ensure(q?.marker===MARK&&q.users===1&&q.owner===1&&q.revision>=1,'Test DB marker/single owner/config not verified');
+ const q=(await api('/d1/database/'+ID+'/query',{method:'POST',body:{sql:"SELECT marker,(SELECT count(*) FROM users) AS users,(SELECT count(*) FROM test_superadmins) AS superadmins,(SELECT count(*) FROM users u JOIN test_superadmins s ON s.email=u.email WHERE u.email=? AND u.active=1 AND u.role='admin') AS owner,(SELECT revision FROM test_module_config WHERE id=1) AS revision FROM printpilot_test_environment WHERE id=1",params:[owner]}})).result?.[0]?.results?.[0];
+ ensure(q?.marker===MARK&&Number.isSafeInteger(q.users)&&q.users>=1&&q.superadmins===1&&q.owner===1&&q.revision>=1,'Test DB marker/single owner/config not verified');
 }
 async function schemaQuery(sql){
  const result=(await api('/d1/database/'+ID+'/query',{method:'POST',body:{sql}})).result;
@@ -50,7 +50,7 @@ async function schemaQuery(sql){
 }
 async function ensureUserGrantsSchema(){
  // This is called only after verify() and smoke(): fixed Worker/D1 IDs, marker,
- // EU database, current single owner and Access destination have been checked.
+ // EU database, exact single SUPERADMIN and Access destination have been checked.
  const existing=await schemaQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='test_user_module_grants'");
  if(!existing.length){
   const ddl=fs.readFileSync('scripts/v21-test-user-modules.sql','utf8');
@@ -66,7 +66,7 @@ async function ensureUserGrantsSchema(){
 async function smoke(){
  for(let retry=0;retry<6;retry++){
   let ok=true;
-  for(const path of ['/','/preview-21','/settings','/settings/users','/materials','/purchases','/messenger','/api/v2/test/modules','/api/v2/test/user-modules','/api/v2/jobs','/api/v2/materials','/api/v2/purchases','/api/v2/messenger']){
+  for(const path of ['/','/preview-21','/settings','/settings/users','/settings/accounts','/materials','/purchases','/messenger','/api/v2/test/modules','/api/v2/test/user-modules','/api/v2/test/accounts','/api/v2/jobs','/api/v2/materials','/api/v2/purchases','/api/v2/messenger']){
    const res=await fetch('https://'+HOST+path,{redirect:'manual',headers:{'CF-Access-Authenticated-User-Email':'spoof@example.test','CF-Access-Jwt-Assertion':'invalid-test-token'}});
    if(![302,303,307,308,401,403].includes(res.status)){ok=false;break}
    if([302,303,307,308].includes(res.status)){const h=res.headers.get('location');if(!h){ok=false;break}const u=new URL(h,'https://'+HOST);if(u.protocol!=='https:'||!u.hostname.endsWith('.cloudflareaccess.com')){ok=false;break}}

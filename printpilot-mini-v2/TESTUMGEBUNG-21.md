@@ -89,3 +89,27 @@ Die additive Tabelle `test_user_module_grants` wird ausschließlich nach
 Überprüfung der exakten isolierten EU-D1, des Testmarkers und der Single-Owner-
 Access-Policy angelegt. Keine alten Datenbanken, kein Seeding und keine
 Anlage zusätzlicher Benutzer. Tests nutzen ausschließlich lokale fiktive Konten.
+
+## Benutzerverwaltung (nur SUPERADMIN)
+`/settings/accounts` und `/api/v2/test/accounts`: Benutzer anhand ihrer
+Cloudflare-Access-Mailadresse anlegen, eindeutiges Kürzel (2–4 ASCII
+Buchstaben/Ziffern) und ADMIN/USER/DISPLAY festlegen, aktivieren/deaktivieren,
+revisionsgesichert speichern und letzte Änderungen einsehen. Neue Konten
+werden immer inaktiv und ohne Modulfreigaben angelegt. Email ist der
+unveränderliche Identitätsschlüssel; keine Löschung, keine Passwörter, keine
+Einladung und keine Änderung von Cloudflare Access. Der SUPERADMIN ist gegen
+Änderungen und Herabstufung geschützt. Deaktivierung verweigert weitere
+Anfragen, auch bei einer noch bestehenden Access-Sitzung, und erhält Daten
+sowie Modulfreigaben. Wechsel zu DISPLAY widerruft eine bestehende
+Messenger-Freigabe atomar mit Audit; Rollenänderungen und
+Kontostatusänderungen haben keine Auswirkung auf andere Konten.
+Konto- und Rechteprotokolle sind nur für den SUPERADMIN bestimmt.
+Der Link "Module zuweisen" wählt das aktive Konto direkt in den Benutzerrechten.
+
+Die Testumgebung bleibt weiterhin durch die bestehende Single-Owner-Access-
+Policy geschützt. Weitere Personen dürfen erst nach einer ausdrücklich
+freigegebenen, separaten Access-Konfiguration tatsächlich einloggen. Keine
+weiteren Live-Konten werden bei der Veröffentlichung erstellt. Der
+Update-Provisioner verifiziert weiterhin genau einen SUPERADMIN und die
+unveränderte Single-Owner-Access-Policy, erlaubt aber vorbereitete PrintPilot-
+Konten in der isolierten Test-D1. Es wird keine neue Migration benötigt.

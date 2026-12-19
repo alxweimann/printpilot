@@ -173,3 +173,70 @@ test('grant revision concurrency, protection headers, inactivity, auditing and r
   assert.equal((await grant(s,'user',{materials:false})).status,409);
  }finally{s.sql.close()}
 });
+const accountsApi='/api/v2/test/accounts';
+async function accounts(s){const r=await s.call(accountsApi);assert.equal(r.status,200);return r.json();}
+const make=(email='new@example.test',initials='NW',role='USER')=>({email,initials,role});
+async function changeAccount(s,id,patch){const u=(await accounts(s)).users.find(u=>u.email===id+'@example.test');return s.call(accountsApi,'PUT',{email:u.email,initials:u.initials,role:u.role,active:u.active,revision:u.revision,...patch});}
+test('only SUPERADMIN can read, create or change accounts; own account cannot be changed',async()=>{
+ const s=setup();try{
+  const owner=(await accounts(s)).users.find(u=>u.superadmin);assert.equal(owner.role,'SUPERADMIN');
+  for(const id of ['admin','user','display']){
+   assert.equal((await s.call('/settings/accounts','GET',undefined,id)).status,403);
+   assert.equal((await s.call(accountsApi,'GET',undefined,id)).status,403);
+   assert.equal((await s.call(accountsApi,'POST',make(),id)).status,403);
+   assert.equal((await s.call(accountsApi,'PUT',{email:owner.email,initials:'OW',role:'USER',active:false,revision:owner.revision},id)).status,403);
+  }
+  assert.equal((await changeAccount(s,'owner',{role:'USER',active:false})).status,403);
+  assert.equal((await s.call(accountsApi,'DELETE',{})).status,405);
+  const page=await s.call('/settings/accounts');assert.equal(page.status,200);assert.match(await page.text(),/Cloudflare-Zugang bleibt separat/);
+  assert.match(await (await s.call('/settings')).text(),/href="\/settings\/accounts"/);
+ }finally{s.sql.close()}
+});
+test('new account starts inactive and without grants; validates emails, initials and roles',async()=>{
+ const s=setup();try{
+  assert.equal((await s.call(accountsApi,'POST',make(),'owner',{noHeader:true})).status,415);
+  for(const entry of [make('invalid'),make('new@example.test','A'),make('new@example.test','NW','SUPERADMIN'),{...make(),active:true},make('new@example.test','TOOLONG'),make('new@example.test','<JS>')])assert.equal((await s.call(accountsApi,'POST',entry)).status,422);
+  assert.equal((await s.call(accountsApi,'POST',make('admin@example.test'))).status,409);
+  assert.equal((await s.call(accountsApi,'POST',make('new@example.test','ADN'))).status,409);
+  const result=await s.call(accountsApi,'POST',make(' NEW@example.test ',' nw '));assert.equal(result.status,201);
+  const d=await result.json(),u=d.users.find(u=>u.email==='new@example.test');assert.equal(u.active,false);assert.equal(u.role,'USER');assert.equal(u.initials,'NW');
+  assert.equal(d.history[0].action,'account-create');assert.equal(d.history[0].before,null);
+  assert.equal((await s.call('/','GET',undefined,'new')).status,403);
+  assert.ok(Object.values((await getUsers(s)).users.find(x=>x.email===u.email).modules).every(x=>x===false));
+  assert.equal(s.sql.prepare("SELECT count(*) n FROM test_superadmins").get().n,1);
+ }finally{s.sql.close()}
+});
+test('account activation, module grants, protected role rights, deactivation and reactivation',async()=>{
+ const s=setup();try{
+  assert.equal((await s.call(accountsApi,'POST',make())).status,201);
+  assert.equal((await changeAccount(s,'new',{active:true})).status,200);
+  assert.equal((await s.call('/','GET',undefined,'new')).status,200);
+  assert.equal((await s.call('/api/v2/jobs','GET',undefined,'new')).status,403);
+  assert.equal((await grant(s,'new',{production:true,comments:true,messenger:true})).status,200);
+  assert.equal((await s.call('/api/v2/jobs','GET',undefined,'new')).status,200);
+  assert.equal((await changeAccount(s,'new',{role:'DISPLAY',initials:'NEW'})).status,200);
+  const updated=(await getUsers(s)).users.find(x=>x.email==='new@example.test');assert.equal(updated.role,'DISPLAY');assert.equal(updated.modules.messenger,false);
+  assert.equal(s.sql.prepare("SELECT count(*) n FROM audit_log WHERE action='user-module-role-revoke'").get().n,1);
+  assert.equal((await s.call('/api/v2/jobs/TEST-001/comments','POST',{message:'No'},'new')).status,403);
+  assert.equal((await changeAccount(s,'new',{active:false})).status,200);
+  assert.equal((await s.call('/','GET',undefined,'new')).status,403);
+  assert.equal((await s.call('/api/v2/jobs','GET',undefined,'new')).status,403);
+  assert.equal((await changeAccount(s,'new',{active:true,role:'USER'})).status,200);
+  assert.equal((await s.call('/api/v2/jobs','GET',undefined,'new')).status,200);
+  assert.equal((await getUsers(s)).users.find(x=>x.email==='new@example.test').modules.messenger,false);
+  assert.equal((await accounts(s)).history.filter(x=>x.email==='new@example.test').length,5);
+ }finally{s.sql.close()}
+});
+test('account revisions prevent stale writes and account audit is private',async()=>{
+ const s=setup();try{
+  const u=(await accounts(s)).users.find(x=>x.email==='user@example.test'),base={email:u.email,initials:u.initials,role:u.role,active:u.active,revision:u.revision};
+  assert.equal((await s.call(accountsApi,'PUT',{...base,initials:'USR2'})).status,200);
+  assert.equal((await s.call(accountsApi,'PUT',{...base,active:false})).status,409);
+  assert.equal((await changeAccount(s,'user',{initials:'ADN'})).status,409);
+  assert.equal((await changeAccount(s,'user',{role:'SUPERADMIN'})).status,422);
+  assert.equal((await s.call(accountsApi,'PUT',{...base,email:'unknown@example.test'})).status,404);
+  assert.equal((await grant(s,'admin',{production:true,comments:true,materials:true,purchases:true})).status,200);
+  const events=await (await s.call('/api/v2/audit','GET',undefined,'admin')).json();assert.ok(events.events.every(e=>e.entity_type!=='test-account'&&e.entity_type!=='user-module-grant'));
+  const d=await accounts(s);assert.equal(d.history.length,1);assert.equal(d.history[0].after.initials,'USR2');
+ }finally{s.sql.close()}
+});

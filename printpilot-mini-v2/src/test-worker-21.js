@@ -1,6 +1,7 @@
 // Isolated 2.1 test entrypoint. NEVER use for production or the public preview.
 import app from './index.js';
-import {modules,settingsHtml,usersSettingsHtml,landingHtml} from './module-settings-ui.js';
+import {accountAdmin} from './test-accounts-api.js';
+import {modules,settingsHtml,usersSettingsHtml,accountsHtml,landingHtml} from './module-settings-ui.js';
 export const TEST_HOST='printpilot-mini-v21-test.alex-weimann.workers.dev';
 export const TEST_MARKER='printpilot-mini-v21-test-only-20261219';
 const keys=modules.map(m=>m.id);
@@ -103,6 +104,8 @@ export default {
    const user={email,role:found.role,superadmin:found.role==='admin'&&found.owner===1};
    const row=await readConfig(db);if(!validRow(row))return failure(503,'Modulkonfiguration nicht bestätigt');
    const global=flags(row),path=u.pathname;
+   if(path==='/settings/accounts')return user.superadmin?(request.method==='GET'?html(accountsHtml()):failure(405,'Methode nicht erlaubt')):failure(403,'Nur SUPERADMIN');
+   if(path==='/api/v2/test/accounts')return await accountAdmin(request,db,user);
    if(path==='/settings/users')return user.superadmin?(request.method==='GET'?html(usersSettingsHtml()):failure(405,'Methode nicht erlaubt')):failure(403,'Nur SUPERADMIN');
    if(path==='/api/v2/test/user-modules')return await userModules(request,db,user,row);
    if(path==='/settings')return user.superadmin?(request.method==='GET'?html(settingsHtml()):failure(405,'Methode nicht erlaubt')):failure(403,'Nur SUPERADMIN');
@@ -119,7 +122,7 @@ export default {
    if(targetPath==='/api/v2/audit'&&['production','comments','materials','purchases'].some(k=>!active[k]))return failure(403,'Modulübergreifendes Protokoll eingeschränkt');
    if(targetPath==='/api/v2/audit'&&request.method==='GET'&&!user.superadmin){
     if(user.role!=='admin')return failure(403,'Nur Administrator');
-    const events=await db.prepare("SELECT event_id,timestamp,actor,action,entity_type,entity_id FROM audit_log WHERE entity_type NOT IN ('module-config','user-module-grant') ORDER BY timestamp DESC LIMIT 100").all();
+    const events=await db.prepare("SELECT event_id,timestamp,actor,action,entity_type,entity_id FROM audit_log WHERE entity_type NOT IN ('module-config','user-module-grant','test-account') ORDER BY timestamp DESC LIMIT 100").all();
     return reply({events:events.results||[]});
    }
    // Do not share real test messages or runtime secrets with the experimental messenger.

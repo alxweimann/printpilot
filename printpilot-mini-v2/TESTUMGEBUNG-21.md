@@ -14,8 +14,10 @@ vorgesehen. Ohne bestätigte Identität bleiben Worker-URL und Versions-URLs aus
 
 Die dedizierte Workflow-Datei prüft den Branch, neue Ressourcennamen, bestehende
 Access-Policy (nur lesend), die neue EU-D1, Muster-Seeds, Worker-Identität und
-Access-Ziel. Aktivierung nach einem dunklen Bootstrap: beide exakten neuen IDs
-aus dem Workflow-Protokoll in die manuellen Workflow-Eingaben eintragen.
+Access-Ziel. Aktivierung nach dem dunklen Bootstrap: Die beiden exakten neuen IDs sind
+in der dedizierten Workflow-Datei fest hinterlegt. Nur eine Änderung dieser
+Datei im Entwicklungsbranch oder ein manueller Lauf kann die Aktivierung auslösen;
+der Provisioner verweigert bereits aktive oder nicht bestätigte Ressourcen.
 Bei Teilfehlern keine Ressourcen löschen oder überschreiben: erst Identitäten,
 Bindings und Access-Policys kontrolliert prüfen.
 

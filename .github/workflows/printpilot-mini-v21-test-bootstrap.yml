@@ -6,15 +6,6 @@ on:
     paths:
       - '.github/workflows/printpilot-mini-v21-test-bootstrap.yml'
   workflow_dispatch:
-    inputs:
-      pinned_d1_id:
-        description: 'Exact new test D1 ID from initial bootstrap (activation only)'
-        required: false
-        type: string
-      pinned_worker_id:
-        description: 'Exact new test Worker ID from initial bootstrap (activation only)'
-        required: false
-        type: string
 permissions:
   contents: read
 concurrency:
@@ -33,8 +24,9 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_PRINTPILOT_ACCOUNT_ID }}
       CF_PRINTPILOT_ACCESS_TOKEN: ${{ secrets.CF_PRINTPILOT_ACCESS_TOKEN }}
       PP21_SUPERADMIN_EMAIL: ${{ secrets.PP21_SUPERADMIN_EMAIL }}
-      PP21_PINNED_D1: ${{ inputs.pinned_d1_id }}
-      PP21_PINNED_WORKER: ${{ inputs.pinned_worker_id }}
+      # Exact new resources confirmed by the successful initial bootstrap. Never target 2.0.
+      PP21_PINNED_D1: '395b5ff0-a1cc-4b04-b8bb-560672808e02'
+      PP21_PINNED_WORKER: '763ba3e39c11497cb2476c4e19a6d69b'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,5 +36,5 @@ jobs:
         run: npm test
       - name: Install Wrangler
         run: npm install --no-save --no-package-lock wrangler@4
-      - name: Create only new isolated EU test resources
+      - name: Activate only the already verified isolated test resources
         run: node scripts/v21-test-provision.mjs

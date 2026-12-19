@@ -52,3 +52,6 @@ jobs:
           '
       - name: Deploy only new demo Worker (never 2.0 staging or production)
         run: npx wrangler deploy --config wrangler-v21-preview.json
+      - name: Smoke test live preview URL
+        run: |
+          curl --fail --silent --show-error --location --retry 4 --retry-delay 2 --max-time 25             'https://printpilot-mini-v21-preview.alex-weimann.workers.dev/'             | grep -q 'ÖFFENTLICHE DESIGNVORSCHAU'

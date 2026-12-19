@@ -1,0 +1,48 @@
+// Isolated public design demo only: no D1, no authentication, no customer data, no writes.
+// Do not use this route for real orders or finishing operations.
+import {productionPreview21Html} from './production-preview-21.js';
+
+const marker='Promise.all([fetch("/api/v2/jobs"';
+const start=productionPreview21Html.indexOf(marker);
+const end=productionPreview21Html.lastIndexOf('})();');
+if(start<0||end<=start)throw new Error('Production preview structure changed: refuse to publish demo');
+const demoScript=`
+var base=monday(new Date());
+function demoJob(n,day,delta,state,product,customer,quantity,machine,steps,hint){
+ return {id:String(27000+n),date:ymd(add(base,day)),dueDate:ymd(add(new Date(),delta)),
+ customer:customer,product:product,quantity:quantity,machine:machine,
+ status:state,steps:steps,hint:hint||"",notes:"",fixed:false,archived:false};
+}
+all=[
+demoJob(145,0,3,"In Produktion","Flyer DIN lang · 4/4","Musterkunde GmbH","600","Xerox Iridesse",["Schneiden","Falzen","Verpacken"],"Von 600 Stück bitte 100 Stück auf A4 falzen."),
+demoJob(146,0,10,"Freigegeben","Broschüre A4 · 24 Seiten","Beispielverlag","1.200","Xerox Iridesse",["Falzen","Heften"]),
+demoJob(147,1,1,"Wartet auf Freigabe","Visitenkarten 85 × 55","Musteragentur","500","Xerox Iridesse",["Schneiden"],"Vor Produktion Freigabe prüfen."),
+demoJob(148,1,6,"In Produktion","Plakate DIN A2","Demo-Kunde","150","Mimaki CJV150",["Schneiden"]),
+demoJob(149,2,0,"Weiterverarbeitung","Folder DIN A4 · 6 Seiten","Musterverein","2.000","Xerox Iridesse",["Rillen","Falzen","Verpacken"],"50 Exemplare ungefalzt zurücklegen."),
+demoJob(150,2,14,"Neu / ungeprüft","Briefpapier 4/0","Mustermann GmbH","5.000","Xerox Iridesse",["Schneiden"]),
+demoJob(151,3,2,"Freigegeben","Aufkleber konturgeschnitten","Musterdesign","300","Roland VG3-540",["Konturschnitt"]),
+demoJob(152,4,-1,"Problem / Verzögerung","Roll-up 85 × 200","Testfirma","4","Mimaki CJV150",["Konfektionieren"],"Liefertermin prüfen."),
+demoJob(153,4,8,"Fertig","Flyer DIN A5 · 4/4","Beispielbetrieb","2.500","Xerox Iridesse",["Schneiden","Verpacken"])
+];
+finishing=new Map([
+ ["27145:0",{completed:1,actor_initials:"AW",changed_at:"2026-12-19 09:15:00"}],
+ ["27149:0",{completed:1,actor_initials:"MW",changed_at:"2026-12-19 10:42:00"}]
+]);
+canCheck=false;isAdmin=false;
+document.getElementById("notice").textContent="ÖFFENTLICHE DESIGNVORSCHAU · Nur erfundene Musteraufträge. Keine Verbindung zu PrintPilot-Daten, keine Speicherung. Häkchen sind in dieser Vorschau schreibgeschützt.";
+render();
+`;
+const html=productionPreview21Html.slice(0,start)+demoScript+productionPreview21Html.slice(end);
+export default {
+ async fetch(request){
+  const u=new URL(request.url);
+  if(u.pathname!=='/'&&u.pathname!=='/preview-21')return new Response('Nicht gefunden',{status:404});
+  if(request.method!=='GET')return new Response('Methode nicht erlaubt',{status:405});
+  return new Response(html,{headers:{
+   'content-type':'text/html; charset=utf-8',
+   'cache-control':'no-store',
+   'content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+   'x-content-type-options':'nosniff','referrer-policy':'no-referrer'
+  }});
+ }
+};

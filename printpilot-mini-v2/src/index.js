@@ -60,7 +60,7 @@ export default {
   if(path==='/classic'&&method==='GET')return new Response(productionHtml,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",'x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
   if(path==='/'&&method==='GET')return new Response(dashboardHtml,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",'x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
   try{
-   if(path==='/api/v2/me'&&method==='GET')return reply(user);
+   if(path==='/api/v2/me'&&method==='GET')return reply({email:user.email,role:user.role});
    if(path==='/api/v2/jobs'&&method==='GET'){
     const rows=await db.prepare('SELECT * FROM jobs ORDER BY archived ASC, planned_date ASC, position ASC, id ASC LIMIT 5001').all();
     if((rows.results||[]).length>5000)return failure(409,'Mehr als 5.000 Aufträge: vollständige Liste kann nicht sicher geladen werden. Daten nicht überschreiben.');

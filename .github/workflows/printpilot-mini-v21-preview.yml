@@ -1,0 +1,54 @@
+name: PrintPilot Mini 2.1 – isolated public design preview
+on:
+  push:
+    branches:
+      - feature/printpilot-mini-v2-1
+    paths:
+      - 'printpilot-mini-v2/src/preview-public.js'
+      - 'printpilot-mini-v2/src/production-preview-21.js'
+      - '.github/workflows/printpilot-mini-v21-preview.yml'
+permissions:
+  contents: read
+concurrency:
+  group: printpilot-mini-v21-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    environment: printpilot-mini-v2-staging
+    defaults:
+      run:
+        working-directory: printpilot-mini-v2
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_PRINTPILOT_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_PRINTPILOT_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate isolated read-only demo
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          node --check src/preview-public.js
+          node --check src/production-preview-21.js
+          node --input-type=module -e '
+            import worker from "./src/preview-public.js";
+            const response=await worker.fetch(new Request("https://demo.invalid/"));
+            const html=await response.text();
+            if(response.status!==200||!html.includes("ÖFFENTLICHE DESIGNVORSCHAU")||!html.includes("Musterkunde GmbH")||!response.headers.get("content-security-policy").includes("connect-src '\''none'\''"))throw new Error("Unsafe or incomplete preview");
+            if((await worker.fetch(new Request("https://demo.invalid/api/v2/jobs"))).status!==404)throw new Error("Unexpected API exposure");
+          '
+      - name: Install Wrangler
+        run: npm install --no-save --no-package-lock wrangler@4
+      - name: Create dedicated demo configuration
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const settings={name:"printpilot-mini-v21-preview",main:"src/preview-public.js",compatibility_date:"2026-11-08",workers_dev:true};
+            if(settings.name!=="printpilot-mini-v21-preview"||settings.main!=="src/preview-public.js")throw Error("Unsafe deploy target");
+            fs.writeFileSync("wrangler-v21-preview.json",JSON.stringify(settings));
+          '
+      - name: Deploy only new demo Worker (never 2.0 staging or production)
+        run: npx wrangler deploy --config wrangler-v21-preview.json

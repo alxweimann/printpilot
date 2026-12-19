@@ -112,7 +112,7 @@ export default {
    if(path==='/api/v2/finishing'&&method==='GET'){
      const rows=await db.prepare('SELECT job_id,step_index,completed,actor,actor_initials,changed_at FROM finishing_steps ORDER BY job_id,step_index LIMIT 150001').all();
      if((rows.results||[]).length>150000)return failure(409,'Zu viele Verarbeitungsschritte');
-     return reply({steps:rows.results||[]});
+     return reply({steps:(rows.results||[]).map(s=>user.role==='admin'?s:({job_id:s.job_id,step_index:s.step_index,completed:s.completed,actor_initials:s.actor_initials,changed_at:s.changed_at}))});
    }
    const stepMatch=path.match(/^\/api\/v2\/jobs\/([^/]+)\/steps\/(\d+)$/);
    if(stepMatch&&method==='POST'){

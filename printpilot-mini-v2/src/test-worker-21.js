@@ -1,6 +1,6 @@
 // Isolated 2.1 test entrypoint. NEVER use for production or the public preview.
 import app from './index.js';
-import {modules,settingsHtml,landingHtml} from './module-settings-ui.js';
+import {modules,settingsHtml,usersSettingsHtml,landingHtml} from './module-settings-ui.js';
 export const TEST_HOST='printpilot-mini-v21-test.alex-weimann.workers.dev';
 export const TEST_MARKER='printpilot-mini-v21-test-only-20261219';
 const keys=modules.map(m=>m.id);
@@ -37,6 +37,55 @@ async function settings(request,db,user,row){
  if(batch[0].meta?.changes!==1)return failure(409,'Einstellungen wurden zwischenzeitlich geändert');
  return reply(proposed);
 }
+// The global configuration is the upper bound. Only SUPERADMIN inherits it.
+const emptyGrants=()=>Object.fromEntries(keys.map(k=>[k,false]));
+const effective=(global,granted,role)=>Object.fromEntries(keys.map(k=>[k,global[k]&&granted[k]&&!(k==='messenger'&&role==='display')]));
+const selectRoster=`SELECT u.email,u.initials,u.role,u.active,EXISTS(SELECT 1 FROM test_superadmins s WHERE s.email=u.email) AS owner,
+ g.production,g.comments,g.materials,g.purchases,g.messenger,g.revision
+ FROM users u LEFT JOIN test_user_module_grants g ON g.email=u.email`;
+function rosterEntry(row,global){
+ const owner=row.role==='admin'&&row.owner===1;
+ if(row.revision!==null&&!validRow(row))throw Error('Invalid stored grants');
+ const granted=owner?Object.fromEntries(keys.map(k=>[k,true])):row.revision===null?emptyGrants():flags(row);
+ return {email:row.email,initials:row.initials,role:owner?'SUPERADMIN':row.role.toUpperCase(),active:row.active===1,superadmin:owner,revision:row.revision??0,modules:granted,effective:row.active===1?effective(global,granted,row.role):emptyGrants()};
+}
+async function roster(db,global){
+ const r=await db.prepare(selectRoster+' ORDER BY u.active DESC, u.initials, u.email').all();
+ return {global,users:(r.results||[]).map(row=>rosterEntry(row,global))};
+}
+async function userModules(request,db,user,row){
+ if(!user.superadmin)return failure(403,'Nur SUPERADMIN');
+ const global=flags(row);
+ if(request.method==='GET')return reply(await roster(db,global));
+ if(request.method!=='PUT')return failure(405,'Methode nicht erlaubt');
+ if(request.headers.get('X-Requested-With')!=='PrintPilotMini'||!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return failure(415,'JSON-Anfrage mit Schutzheader erforderlich');
+ const raw=await request.text();if(raw.length>2048)return failure(413,'Anfrage zu groß');
+ let data;try{data=JSON.parse(raw)}catch{return failure(422,'Ungültiges JSON')}
+ if(!data||Object.keys(data).length!==3||typeof data.email!=='string'||!Number.isSafeInteger(data.revision)||data.revision<0||!valid(data.modules))return failure(422,'Ungültige Benutzerrechte oder Modulabhängigkeiten');
+ const email=data.email.trim().toLowerCase();if(!email||email.length>254)return failure(422,'Ungültige E-Mail-Adresse');
+ const target=await db.prepare(selectRoster+' WHERE u.email=?').bind(email).first();
+ if(!target)return failure(404,'Benutzer nicht vorhanden');
+ if(target.owner===1)return failure(403,'SUPERADMIN erbt stets alle global freigeschalteten Module');
+ if(target.active!==1)return failure(409,'Inaktiver Benutzer');
+ if(target.role==='display'&&data.modules.messenger)return failure(422,'DISPLAY darf den Messenger nicht verwenden');
+ const previous=rosterEntry(target,global);
+ if(data.revision!==previous.revision)return failure(409,'Benutzerrechte wurden zwischenzeitlich geändert');
+ if(keys.every(k=>data.modules[k]===previous.modules[k]))return reply(await roster(db,global));
+ const eligible="EXISTS(SELECT 1 FROM users u WHERE u.email=? AND u.active=1 AND u.role=? AND NOT EXISTS(SELECT 1 FROM test_superadmins s WHERE s.email=u.email))";
+ const values=keys.map(k=>Number(data.modules[k]));
+ const write=previous.revision===0?
+  db.prepare('INSERT OR IGNORE INTO test_user_module_grants(email,production,comments,materials,purchases,messenger,updated_by) SELECT ?,?,?,?,?,?,? WHERE '+eligible).bind(email,...values,user.email,email,target.role):
+  db.prepare('UPDATE test_user_module_grants SET production=?,comments=?,materials=?,purchases=?,messenger=?,revision=revision+1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE email=? AND revision=? AND '+eligible).bind(...values,user.email,email,previous.revision,email,target.role);
+ const next={revision:previous.revision+1,modules:data.modules};
+ const batch=await db.batch([
+  write,
+  db.prepare("INSERT INTO audit_log(event_id,actor,action,entity_type,entity_id,before_json,after_json) SELECT ?,?,'user-module-update','user-module-grant',?,?,? WHERE changes()=1").bind(crypto.randomUUID(),user.email,email,JSON.stringify({revision:previous.revision,modules:previous.modules}),JSON.stringify(next))
+ ]);
+ if(batch[0].meta?.changes!==1)return failure(409,'Benutzerrechte wurden zwischenzeitlich geändert');
+ const currentGlobal=await readConfig(db);
+ if(!validRow(currentGlobal))return failure(503,'Modulkonfiguration nicht bestätigt');
+ return reply(await roster(db,flags(currentGlobal)));
+}
 export default {
  async fetch(request,env,ctx){
   const u=new URL(request.url);
@@ -53,16 +102,26 @@ export default {
    if(!found||!['admin','user','display'].includes(found.role))return failure(403,'Zugriff verweigert');
    const user={email,role:found.role,superadmin:found.role==='admin'&&found.owner===1};
    const row=await readConfig(db);if(!validRow(row))return failure(503,'Modulkonfiguration nicht bestätigt');
-   const active=flags(row),path=u.pathname;
+   const global=flags(row),path=u.pathname;
+   if(path==='/settings/users')return user.superadmin?(request.method==='GET'?html(usersSettingsHtml()):failure(405,'Methode nicht erlaubt')):failure(403,'Nur SUPERADMIN');
+   if(path==='/api/v2/test/user-modules')return await userModules(request,db,user,row);
    if(path==='/settings')return user.superadmin?(request.method==='GET'?html(settingsHtml()):failure(405,'Methode nicht erlaubt')):failure(403,'Nur SUPERADMIN');
    if(path==='/api/v2/test/modules')return await settings(request,db,user,row);
+   const grant=user.superadmin?null:await db.prepare('SELECT * FROM test_user_module_grants WHERE email=?').bind(email).first();
+   if(grant&&!validRow(grant))return failure(503,'Benutzerrechte nicht bestätigt');
+   const active=user.superadmin?global:effective(global,grant?flags(grant):emptyGrants(),user.role);
    const target=path==='/'&&request.method==='GET'&&active.production?new Request(new URL('/preview-21',u),request):request;
    if(path==='/'&&request.method==='GET'&&!active.production)return html(landingHtml(active,user.superadmin,user.role));
    const targetPath=new URL(target.url).pathname,key=moduleFor(targetPath);
    if(targetPath.startsWith('/api/v2/')&&!key&&!['/api/v2/me','/api/v2/audit'].includes(targetPath))return failure(404,'API nicht freigegeben');
-   if(key&&!active[key])return failure(403,'Modul ist deaktiviert');
+   if(key&&!active[key])return failure(403,global[key]?'Modul für dieses Konto nicht freigeschaltet':'Modul ist deaktiviert');
    // Cross-module log can contain protected metadata. Do not expose it if any associated module is disabled.
    if(targetPath==='/api/v2/audit'&&['production','comments','materials','purchases'].some(k=>!active[k]))return failure(403,'Modulübergreifendes Protokoll eingeschränkt');
+   if(targetPath==='/api/v2/audit'&&request.method==='GET'&&!user.superadmin){
+    if(user.role!=='admin')return failure(403,'Nur Administrator');
+    const events=await db.prepare("SELECT event_id,timestamp,actor,action,entity_type,entity_id FROM audit_log WHERE entity_type NOT IN ('module-config','user-module-grant') ORDER BY timestamp DESC LIMIT 100").all();
+    return reply({events:events.results||[]});
+   }
    // Do not share real test messages or runtime secrets with the experimental messenger.
    if(prefix(targetPath,'/api/v2/messenger'))return failure(503,'Messenger-Pilot: Versand nicht freigegeben');
    const response=await app.fetch(target,{DB:db},{...ctx,access:{getIdentity:async()=>({email})}});

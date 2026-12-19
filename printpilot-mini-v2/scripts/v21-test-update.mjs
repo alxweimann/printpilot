@@ -1,5 +1,5 @@
-// Update ONLY the previously verified 2.1 test Worker. Never migrate, seed, or
-// alter the owner/access policies. Fail closed if its exact identity changes.
+// Update ONLY the previously verified 2.1 test Worker and add the dedicated
+// test-only grants table if absent. Never seed or alter the owner/Access policies.
 import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 const W='printpilot-mini-v21-test',D='printpilot-mini-v21-test-d1',HOST=W+'.alex-weimann.workers.dev',MARK='printpilot-mini-v21-test-only-20261219';
@@ -43,10 +43,30 @@ async function verify(){
  const q=(await api('/d1/database/'+ID+'/query',{method:'POST',body:{sql:"SELECT marker,(SELECT count(*) FROM users) AS users,(SELECT count(*) FROM users u JOIN test_superadmins s ON s.email=u.email WHERE u.email=? AND u.active=1 AND u.role='admin') AS owner,(SELECT revision FROM test_module_config WHERE id=1) AS revision FROM printpilot_test_environment WHERE id=1",params:[owner]}})).result?.[0]?.results?.[0];
  ensure(q?.marker===MARK&&q.users===1&&q.owner===1&&q.revision>=1,'Test DB marker/single owner/config not verified');
 }
+async function schemaQuery(sql){
+ const result=(await api('/d1/database/'+ID+'/query',{method:'POST',body:{sql}})).result;
+ ensure(Array.isArray(result)&&result.length===1&&result[0].success===true,'Test-only grants schema operation failed');
+ return result[0].results||[];
+}
+async function ensureUserGrantsSchema(){
+ // This is called only after verify() and smoke(): fixed Worker/D1 IDs, marker,
+ // EU database, current single owner and Access destination have been checked.
+ const existing=await schemaQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='test_user_module_grants'");
+ if(!existing.length){
+  const ddl=fs.readFileSync('scripts/v21-test-user-modules.sql','utf8');
+  await schemaQuery(ddl);
+  console.log('Created test-only user grants table on verified isolated D1. No user or module data changed.');
+ }
+ const columns=await schemaQuery('PRAGMA table_info(test_user_module_grants)');
+ const names=['email','production','comments','materials','purchases','messenger','revision','updated_at','updated_by'];
+ ensure(columns.length===names.length&&names.every((name,i)=>columns[i]?.name===name)&&columns[0]?.pk===1,'Test-only grants table columns do not match');
+ const q=await schemaQuery('SELECT count(*) AS n FROM test_user_module_grants');
+ ensure(Number.isSafeInteger(q[0]?.n)&&q[0].n>=0,'Test-only grants table could not be verified');
+}
 async function smoke(){
  for(let retry=0;retry<6;retry++){
   let ok=true;
-  for(const path of ['/','/preview-21','/settings','/materials','/purchases','/messenger','/api/v2/test/modules','/api/v2/jobs','/api/v2/materials','/api/v2/purchases','/api/v2/messenger']){
+  for(const path of ['/','/preview-21','/settings','/settings/users','/materials','/purchases','/messenger','/api/v2/test/modules','/api/v2/test/user-modules','/api/v2/jobs','/api/v2/materials','/api/v2/purchases','/api/v2/messenger']){
    const res=await fetch('https://'+HOST+path,{redirect:'manual',headers:{'CF-Access-Authenticated-User-Email':'spoof@example.test','CF-Access-Jwt-Assertion':'invalid-test-token'}});
    if(![302,303,307,308,401,403].includes(res.status)){ok=false;break}
    if([302,303,307,308].includes(res.status)){const h=res.headers.get('location');if(!h){ok=false;break}const u=new URL(h,'https://'+HOST);if(u.protocol!=='https:'||!u.hostname.endsWith('.cloudflareaccess.com')){ok=false;break}}
@@ -59,13 +79,14 @@ async function smoke(){
 async function main(){
  await verify();await smoke();
  console.log('Verified exact existing isolated worker, EU D1, binding, single-owner Access and anonymous protection. No old resources targeted.');
+ await ensureUserGrantsSchema();
  const config={name:W,main:'src/test-worker-21.js',compatibility_date:'2026-11-08',workers_dev:true,preview_urls:false,vars:{PRINTPILOT_TEST_ENV:MARK},d1_databases:[{binding:'DB',database_name:D,database_id:ID,migrations_dir:'migrations'}]};
  const file='wrangler-v21-test-update.generated.json';fs.writeFileSync(file,JSON.stringify(config,null,2),{flag:'wx'});
  try{
   const result=spawnSync('npx',['--no-install','wrangler','deploy','--config',file],{stdio:'inherit',env:process.env});
   ensure(!result.error&&result.status===0,'Wrangler deploy failed');
-  await verify();await smoke();
-  console.log('Updated protected 2.1 worker and reverified Access. No data migration, reseed or roster/policy change performed.');
+  await verify();await ensureUserGrantsSchema();await smoke();
+  console.log('Updated protected 2.1 worker and reverified Access and test-only grants schema. No reseed or roster/policy change performed.');
  }catch(e){
   await api('/workers/scripts/'+W+'/subdomain',{method:'POST',body:{enabled:false,previews_enabled:false}});
   throw Error('Isolated test URL disabled after deployment verification failure: '+e.message);

@@ -33,5 +33,5 @@ jobs:
         run: npm test
       - name: Install Wrangler
         run: npm install --no-save --no-package-lock wrangler@4
-      - name: Update only verified protected 2.1 test worker
+      - name: Update only verified protected 2.1 test worker and grants table
         run: node scripts/v21-test-update.mjs

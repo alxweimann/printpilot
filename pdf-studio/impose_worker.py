@@ -1,0 +1,30 @@
+"""Private temporary worker for plan, actual sheet preview, and approved export."""
+import argparse,json,shutil,subprocess,zipfile
+from pathlib import Path
+from impose import make_plan,apply
+from bleed_worker import token
+
+def main():
+    parser=argparse.ArgumentParser();parser.add_argument('input');parser.add_argument('request');parser.add_argument('directory');args=parser.parse_args()
+    try:
+        req=json.loads(Path(args.request).read_text());required={'source','stage','options'}
+        if not isinstance(req,dict) or not required<=req.keys() or req.keys()-required-{'token','approve'}:raise ValueError('invalid imposition request')
+        stage=req['stage']
+        if stage not in ('plan','preview','apply'):raise ValueError('invalid stage')
+        plan=make_plan(args.input,req['options'])
+        if req['source']!=plan['source_sha256']:raise ValueError('source revision differs')
+        check=token(plan)
+        if stage=='plan':print(json.dumps({'plan':plan,'token':check}));return
+        if req.get('token')!=check or (stage=='apply' and req.get('approve') is not True):raise ValueError('approval or token missing/invalid')
+        root=Path(args.directory);output=root/'imposed.pdf';audit=root/'impose-report.json';apply(args.input,plan,output,audit,True)
+        if stage=='preview':
+            exe=shutil.which('pdftoppm')
+            if not exe:raise ValueError('Poppler not installed')
+            r=subprocess.run([exe,'-f','1','-l','1','-singlefile','-scale-to','1600','-png',str(output),str(root/'impose-preview')],capture_output=True,timeout=25)
+            if r.returncode or not (root/'impose-preview.png').is_file():raise ValueError('sheet preview failed')
+        else:
+            with zipfile.ZipFile(root/'impose.zip','w',compression=zipfile.ZIP_DEFLATED) as z:z.write(output,'imposed.pdf');z.write(audit,'impose-report.json')
+        print(json.dumps({'created':True}))
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,ArithmeticError,subprocess.TimeoutExpired) as e:parser.exit(2,f'Imposition stopped: {e}\n')
+
+if __name__=='__main__':main()

@@ -41,11 +41,11 @@ def mirrors(inner,outer):
     return result
 
 
-def check_artwork(owner,reader,form=False,active=frozenset(),depth=0):
+def check_artwork(owner,reader,form=False,active=frozenset(),depth=0,reserved_name=True):
     if depth>8 or id(owner) in active or '/Group' in owner:raise ValueError('complex transparency group or form recursion')
     resources=res(owner);spaces=mapping(resources,'/ColorSpace')
     if '/Pattern' in resources or '/Shading' in resources or '/ExtGState' in resources:raise ValueError('pattern, shading or graphics-state resources require separate verification')
-    if '/PPBleedOriginal' in mapping(resources,'/XObject'):raise ValueError('reserved bleed resource name exists')
+    if reserved_name and '/PPBleedOriginal' in mapping(resources,'/XObject'):raise ValueError('reserved bleed resource name exists')
     content=ContentStream(owner,reader) if form else owner.get_contents();ops=content.operations if content is not None else []
     if not ops or len(ops)>200000:raise ValueError('blank or excessive content operations')
     stack=0;in_text=False
@@ -75,7 +75,7 @@ def check_artwork(owner,reader,form=False,active=frozenset(),depth=0):
                 if any(k in obj for k in ('/Mask','/SMask','/ImageMask','/SMaskInData','/OC','/F')):raise ValueError('masked or external image')
             elif kind=='/Form':
                 if '/Resources' not in obj or any(k in obj for k in ('/Group','/OC','/Ref','/Metadata','/StructParent','/StructParents','/F')):raise ValueError('complex form')
-                check_artwork(obj,reader,True,active|{id(owner)},depth+1)
+                check_artwork(obj,reader,True,active|{id(owner)},depth+1,reserved_name)
             else:raise ValueError('unsupported XObject')
     if stack or in_text:raise ValueError('unbalanced artwork state')
 

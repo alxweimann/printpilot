@@ -141,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
             try:return self.respond(200,json.dumps(run_icc(self.server.icc_root,'list')).encode(),'application/json; charset=utf-8')
             except (WorkError,subprocess.TimeoutExpired):return self.error(422,'ICC-Profile konnten nicht gelesen werden.')
             finally:SLOTS.release()
-        assets = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'), '/style.css': ('style.css', 'text/css'), '/overlay.mjs': ('overlay.mjs', 'text/javascript'), '/color_ui.mjs': ('color_ui.mjs', 'text/javascript'), '/bleed_ui.mjs': ('bleed_ui.mjs', 'text/javascript')}
+        assets = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'), '/style.css': ('style.css', 'text/css'), '/overlay.mjs': ('overlay.mjs', 'text/javascript'), '/color_ui.mjs': ('color_ui.mjs', 'text/javascript'), '/bleed_ui.mjs': ('bleed_ui.mjs', 'text/javascript'), '/impose_ui.mjs': ('impose_ui.mjs', 'text/javascript')}
         item = assets.get(urlsplit(self.path).path)
         if not item:
             return self.error(404, 'Nicht gefunden.')
@@ -151,7 +151,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.error(403, 'Nur lokale Aufrufe sind zulässig.')
         parsed = urlsplit(self.path)
-        if parsed.path in ('/api/pdf-color-plan','/api/pdf-color-apply','/api/bleed-plan','/api/bleed-preview','/api/bleed-apply'):
+        if parsed.path in ('/api/pdf-color-plan','/api/pdf-color-apply','/api/bleed-plan','/api/bleed-preview','/api/bleed-apply','/api/impose-plan','/api/impose-preview','/api/impose-apply'):
             return self.do_pdf_transform(parsed)
         if parsed.path in ('/api/icc/import','/api/color/convert'):
             return self.do_color_post(parsed.path)
@@ -269,12 +269,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             size=int(self.headers.get('Content-Length','0'));params=parse_qs(parsed.query,max_num_fields=1,strict_parsing=True)
             if set(params)!={'request'} or len(params['request'])!=1 or len(params['request'][0])>4096:raise ValueError()
-            request=json.loads(params['request'][0]);bleed=parsed.path.startswith('/api/bleed-');stage=parsed.path.rsplit('-',1)[-1]
+            request=json.loads(params['request'][0]);bleed=parsed.path.startswith('/api/bleed-');impose=parsed.path.startswith('/api/impose-');stage=parsed.path.rsplit('-',1)[-1]
             if not isinstance(request,dict) or 'stage' in request:raise ValueError()
             if stage in ('apply','preview') and not isinstance(request.get('token'),str):raise ValueError()
             if stage=='apply' and request.get('approve') is not True:raise ValueError()
             request['stage']=stage
-        except (ValueError,TypeError):return self.error(400,'Ungültige Farbkorrektur-Anfrage.')
+        except (ValueError,TypeError):return self.error(400,'Ungültige PDF-Bearbeitungsanfrage.')
         if not 0<size<=MAX_BYTES:return self.error(413,'PDF fehlt oder ist zu groß.')
         if not SLOTS.acquire(blocking=False):return self.error(503,'Dienst beschäftigt.')
         try:
@@ -286,18 +286,18 @@ class Handler(BaseHTTPRequestHandler):
                         chunk=self.rfile.read(min(remaining,65536))
                         if not chunk:raise WorkError('Unvollständige PDF.')
                         out.write(chunk);remaining-=len(chunk)
-                command=[sys.executable,str(ROOT/'bleed_worker.py'),str(path),str(config),str(directory)] if bleed else [sys.executable,str(ROOT/'pdf_color_worker.py'),str(self.server.icc_root),str(path),str(config),str(directory)]
+                command=[sys.executable,str(ROOT/('impose_worker.py' if impose else 'bleed_worker.py')),str(path),str(config),str(directory)] if bleed or impose else [sys.executable,str(ROOT/'pdf_color_worker.py'),str(self.server.icc_root),str(path),str(config),str(directory)]
                 result=subprocess.run(command,capture_output=True,timeout=90)
                 if result.returncode:raise WorkError(result.stderr.decode(errors='replace')[-350:].strip())
                 if stage=='plan':self.respond(200,json.dumps(json.loads(result.stdout)).encode(),'application/json; charset=utf-8')
-                elif stage=='preview':self.respond(200,(directory/'bleed-preview.png').read_bytes(),'image/png')
+                elif stage=='preview':self.respond(200,(directory/('impose-preview.png' if impose else 'bleed-preview.png')).read_bytes(),'image/png')
                 else:
-                    archive=directory/('bleed.zip' if bleed else 'color.zip')
+                    archive=directory/('impose.zip' if impose else 'bleed.zip' if bleed else 'color.zip')
                     if archive.stat().st_size>MAX_BYTES*2:raise WorkError('Ausgabepaket zu groß.')
                     self.respond(200,archive.read_bytes(),'application/zip')
         except WorkError as exc:self.error(422,str(exc))
-        except subprocess.TimeoutExpired:self.error(504,'Zeitlimit bei Farbkorrektur erreicht.')
-        except (OSError,ValueError):self.error(400,'Farbkorrektur fehlgeschlagen.')
+        except subprocess.TimeoutExpired:self.error(504,'Zeitlimit bei PDF-Bearbeitung erreicht.')
+        except (OSError,ValueError):self.error(400,'PDF-Bearbeitung fehlgeschlagen.')
         finally:SLOTS.release()
 
     def do_color_post(self,path):

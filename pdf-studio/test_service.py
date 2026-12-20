@@ -51,11 +51,27 @@ class ServiceTests(unittest.TestCase):
         return self.request('POST', path, self.pdf if body is None else body, {'Content-Type':'application/pdf'})
 
     def test_assets(self):
-        for path in ('/', '/app.js', '/style.css', '/overlay.mjs', '/color_ui.mjs', '/bleed_ui.mjs'):
+        for path in ('/', '/app.js', '/style.css', '/overlay.mjs', '/color_ui.mjs', '/bleed_ui.mjs','/impose_ui.mjs'):
             status, body, headers = self.request('GET', path)
             self.assertEqual(status, 200)
             self.assertTrue(body)
             self.assertEqual(headers['Cache-Control'], 'no-store')
+
+    @unittest.skipUnless(shutil.which('pdftoppm'), 'Poppler missing')
+    def test_impose_plan_preview_and_zip(self):
+        from pypdf.generic import DecodedStreamObject
+        w=PdfWriter();p=w.add_blank_page(80,60);p[NameObject('/TrimBox')]=RectangleObject((0,0,80,60))
+        stream=DecodedStreamObject();stream.set_data(b'0 0 1 rg 0 0 80 60 re f');p[NameObject('/Contents')]=w._add_object(stream)
+        out=io.BytesIO();w.write(out);pdf=out.getvalue()
+        req={'source':hashlib.sha256(pdf).hexdigest(),'options':{'page':1,'sheet_mm':[100,100],'margins_mm':[5,5,5,10],'bleed_mm':0,'gap_mm':[2,2],'rotation':'auto'}}
+        call=lambda stage,r:self.post('/api/impose-'+stage+'?'+urlencode({'request':json.dumps(r)}),pdf)
+        status,body,_=call('plan',req);self.assertEqual(status,200,body);draft=json.loads(body);self.assertGreater(draft['plan']['count'],1)
+        req['token']=draft['token'];status,body,_=call('preview',req);self.assertEqual(status,200,body[:300]);self.assertTrue(body.startswith(b'\x89PNG'))
+        self.assertEqual(call('apply',req)[0],400);req['approve']=True
+        self.assertEqual(call('apply',{**req,'token':'bad'})[0],422)
+        status,body,_=call('apply',req);self.assertEqual(status,200,body[:300])
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            p=z.read('imposed.pdf');audit=json.loads(z.read('impose-report.json'));self.assertEqual(audit['output_sha256'],hashlib.sha256(p).hexdigest());self.assertEqual(len(PdfReader(io.BytesIO(p)).pages),1)
 
     def test_inspection(self):
         status, body, _ = self.post('/api/inspect?width=210&height=297')

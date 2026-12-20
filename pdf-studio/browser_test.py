@@ -83,6 +83,18 @@ def main():
                 with tab.expect_download(timeout=90000) as downloaded:
                     tab.locator('#applyEdit').click()
                 assert downloaded.value.suggested_filename.endswith('-korrigiert.zip')
+                tab.locator('#imposeDetails summary').click()
+                tab.locator('#imposeBleed').fill('1')
+                tab.locator('#imposePlan').click()
+                expect(tab.locator('#imposeLayout')).to_be_visible(timeout=20000)
+                expect(tab.locator('#imposeSummary')).to_contain_text('Nutzen')
+                expect(tab.locator('#imposeApply')).to_be_disabled()
+                tab.locator('#imposePreview').click()
+                expect(tab.locator('#imposePreviewImage')).to_be_visible(timeout=20000)
+                tab.locator('#imposeApprove').check()
+                with tab.expect_download(timeout=90000) as downloaded:
+                    tab.locator('#imposeApply').click()
+                assert downloaded.value.suggested_filename.endswith('-druckbogen.zip')
                 if os.environ.get('VIEWER_SCREENSHOT'): tab.screenshot(path=os.environ['VIEWER_SCREENSHOT'])
                 assert not errors, errors
                 browser.close()

@@ -350,3 +350,59 @@ bemalte Testseite den unveränderten Endformatbereich und den gespiegelten Rand;
 keine allgemeine Garantie der Pixelidentität für beliebige Kunden-PDFs. Keine
 PDF/X-Zertifizierung und keine Druckfreigabe. Der Browser-End-to-End-Test steht
 weiterhin aus; der HTTP-Plan/Vorschau/Download-Ablauf ist automatisiert getestet.
+
+## Phase 6a: Impose Engine – Step & Repeat
+
+Einseitige Wiederholung **einer ausgewählten PDF-Seite** auf einem neuen
+Druckbogen. Die bisherige PDF wird weder überschrieben noch skaliert.
+- Bogenbreite/-höhe 10–2000 mm, vier frei definierbare Ränder (unten inkl.
+  Greiferrand), gleichmäßiger Beschnitt 0–30 mm und X-/Y-Abstand zwischen
+  **Beschnittkanten**. Der Abstand zwischen Endformaten enthält beide Beschnitte.
+- Automatisches Raster in 0°/90° sowie Vergleich aller möglichen Mischungen
+  von horizontalen und vertikalen Drehungsbändern. Die beste dieser Strategien
+  gewinnt, bei gleicher Nutzensumme werden einfache Raster bevorzugt.
+  Keine Garantie für das globale Optimum beliebiger 2D-Verschachtelungen.
+- Festes Raster (Spalten/Reihen, 0° oder 90°) oder optionales Nutzenlimit
+  (maximal 1000). Das belegte Gesamtfeld wird innerhalb der freien Druckfläche
+  zentriert; kein automatischer Maßstab. Geometrische Passung toleriert
+  maximal 0,00001 mm PDF-Koordinatenrundung; keine echte Überlappung.
+- Originale Seitenrotation und UserUnit werden physisch korrekt berücksichtigt.
+  Endformat und definierter vorhandener Beschnitt sind Voraussetzung;
+  bei 0 mm Beschnitt reicht TrimBox. Fehlender echter Beschnitt wird nicht
+  simuliert: zuvor ggf. Bleed Engine benutzen. Bestehende Randmarken werden
+  außerhalb des gewählten Beschnittrahmens abgeschnitten.
+- Form-XObject mit unverändertem dekodiertem Inhaltsstream und Ressourcen;
+  alle Kopien referenzieren dieses Formobjekt. Der Bogen erhält seine eigenen
+  Media-/Crop-/Trim-/BleedBox in Bogengröße. Die einzelnen Nutzenboxen und
+  Transformationsmatrizen stehen im JSON-Protokoll. Kein Rasterexport.
+- Dateirevision, Plan, explizite Freigabe, Bogenboxen, Befehle,
+  Forminhalte/Ressourcen und ursprüngliche Metadaten/Output Intents werden
+  geprüft. PDF/X-Deklarationen nur mit expliziter nicht zertifizierter
+  Arbeitskopie entfernen, wie in den vorigen Phasen.
+- Lokale UI: Bogenplan mit Trim/Bleed, tatsächliche Poppler-Vorschau, ZIP mit
+  imposed.pdf und impose-report.json. JSON-Optionen für die API und CLI:
+  
+      {"page":1,"sheet_mm":[450,320],"margins_mm":[5,5,5,10],
+       "bleed_mm":3,"gap_mm":[0,0],"rotation":"auto"}
+
+      python impose.py plan original.pdf options.json > plan.json
+      python impose.py apply original.pdf plan.json imposed.pdf impose-report.json --approve
+
+  Optional `"rotation":"0","grid":[2,3]` (Spalten/Reihen), alternativ
+  `"limit":16`; `"metadata_policy":"working_copy"` für nicht zertifizierte
+  Arbeitskopie. `/api/impose-plan`, `/api/impose-preview`, `/api/impose-apply`.
+
+Testbeispiel Visitenkarte 85 × 55 mm, 3 mm Beschnitt, SRA3 450 × 320 mm,
+5 mm links/oben/rechts, 10 mm unten, 0 mm zusätzlicher Abstand: 23 Nutzen
+(im Vergleich zu 20 bzw. 21 bei einheitlicher Drehung). Das Test-PDF wird
+tatsächlich ausgeschossen und nachgeprüft.
+
+**Grenzen:** derzeit noch kein Schön-/Widerdruck, keine Druck-/Passer-/
+Schneidemarken, kein Cut & Stack, keine Sammelformen oder Broschürenlogik.
+Kein freies Verschieben einzelner Nutzen. Konservative Unterstützung
+der gleichen Grafiktypen wie beim Bleed-Spiegeln; komplexe Transparenzen,
+ExtGState, Muster, Masken und Type3 werden abgelehnt. Keine Prüfung auf
+Laufrichtung, Bundzuwachs oder Maschinenfähigkeit; kein PDF/X-Zertifikat.
+Artwork-Beschnittdeckung nicht geprüft. Browser-E2E-Skript erweitert,
+aber im aktuellen Executor fehlt das Chromium-Binary; automatisierte
+PDF-, Raster- und lokale HTTP-Prüfungen laufen unabhängig davon.

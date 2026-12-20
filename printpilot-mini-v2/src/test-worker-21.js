@@ -1,5 +1,7 @@
 // Isolated 2.1 test entrypoint. NEVER use for production or the public preview.
 import app from './index.js';
+import {machinePlanning} from './machine-planning-api-21.js';
+import {machineTimeline} from './machine-timeline-21.js';
 import {commentReads} from './comment-reads-21.js';
 import {orderManagementTimeline} from './order-management-21.js';
 import {personnelApi} from './personnel-api.js';
@@ -23,7 +25,7 @@ const validRow=row=>row&&Number.isSafeInteger(row.revision)&&row.revision>=1&&ke
 const prefix=(path,base)=>path===base||path.startsWith(base+'/');
 function moduleFor(path){
  if(path==='/api/v2/comment-unread'||/^\/api\/v2\/jobs\/[^/]+\/comments(?:\/read)?$/.test(path))return 'comments';
- for(const [key,paths] of Object.entries({production:['/preview-21','/classic','/api/v2/jobs','/api/v2/machines','/api/v2/finishing'],materials:['/materials','/api/v2/materials'],purchases:['/purchases','/api/v2/purchases'],messenger:['/messenger','/api/v2/messenger'],periodicals:['/periodicals','/api/v2/periodicals'],personnel:['/personnel','/api/v2/personnel']}))if(paths.some(base=>prefix(path,base)))return key;
+ for(const [key,paths] of Object.entries({production:['/preview-21','/classic','/api/v2/jobs','/api/v2/machines','/api/v2/machine-planning','/api/v2/finishing'],materials:['/materials','/api/v2/materials'],purchases:['/purchases','/api/v2/purchases'],messenger:['/messenger','/api/v2/messenger'],periodicals:['/periodicals','/api/v2/periodicals'],personnel:['/personnel','/api/v2/personnel']}))if(paths.some(base=>prefix(path,base)))return key;
  return null;
 }
 async function settings(request,db,user,row){
@@ -132,6 +134,7 @@ export default {
     return reply({events:events.results||[]});
    }
    if(targetPath==='/api/v2/comment-unread'||/^\/api\/v2\/jobs\/[^/]+\/comments\/read$/.test(targetPath))return await commentReads(target,db,user);
+   if(targetPath==='/api/v2/machine-planning')return await machinePlanning(target,db,user);
    if(prefix(targetPath,'/api/v2/personnel'))return await personnelApi(target,db,user);
    if(targetPath==='/personnel')return user.role==='display'?failure(403,'Nur Timeline-Anzeige'):request.method==='GET'?html(personnelHtml()):failure(405,'Methode nicht erlaubt');
    if(prefix(targetPath,'/api/v2/periodicals'))return await periodicalsApi(target,db,user);
@@ -152,7 +155,7 @@ export default {
    const outHeaders=new Headers(response.headers);for(const [k,v] of Object.entries(headers))outHeaders.set(k,v);
    if(response.headers.get('content-type')?.includes('text/html')){
     let content=await response.text();
-    if(targetPath==='/preview-21')content=orderManagementTimeline(personnelTimeline(periodicalsTimeline(content,active.periodicals),active.personnel,user.role!=='display'),user.role,active.comments);
+    if(targetPath==='/preview-21')content=machineTimeline(orderManagementTimeline(personnelTimeline(periodicalsTimeline(content,active.periodicals),active.personnel,user.role!=='display'),user.role,active.comments),user.role);
     content=content.replace(/<a\b[^>]*\bhref="([^"]+)"[^>]*>[\s\S]*?<\/a>/gi,(link,href)=>{const k=moduleFor(href);return k&&(!active[k]||(k==='messenger'&&user.role==='display'))?'':link;});
     if(!active.comments)content=content.replace('body.append(commentsPanel(j));','/* Auftragskommentare deaktiviert. */').replace('</head>','<style>.comments-panel{display:none!important}</style></head>');
     const banner='<div style="background:#1c2a3d;color:#c5d5e9;padding:6px 14px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;font:12px/1.6 system-ui,sans-serif"><span>PRINTPILOT · 2.1 TEST · Musterdaten</span><a style="color:#add0ff" href="/">Start</a>'+(user.superadmin?'<a style="color:#a6e7d4;font-weight:700" href="/settings">Modulverwaltung · SUPERADMIN</a>':'')+'</div>';

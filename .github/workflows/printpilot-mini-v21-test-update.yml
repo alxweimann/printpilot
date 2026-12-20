@@ -33,5 +33,5 @@ jobs:
         run: npm test
       - name: Install Wrangler
         run: npm install --no-save --no-package-lock wrangler@4
-      - name: Update verified protected 2.1 worker, account administration, periodicals, personnel and dark order editor and individual unread comments
+      - name: Update verified protected 2.1 worker, account administration, periodicals, personnel and touch scheduling and machine capacity planning
         run: node scripts/v21-test-update.mjs

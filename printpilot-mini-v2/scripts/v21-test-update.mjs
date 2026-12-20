@@ -65,6 +65,7 @@ async function ensureUserGrantsSchema(){
  await schemaQuery(fs.readFileSync('scripts/v21-test-periodicals.sql','utf8'));
  await schemaQuery(fs.readFileSync('scripts/v21-test-personnel.sql','utf8'));
  await schemaQuery(fs.readFileSync('scripts/v21-test-comment-reads.sql','utf8'));
+ await schemaQuery(fs.readFileSync('scripts/v21-test-machine-planning.sql','utf8'));
  const columns=await schemaQuery('PRAGMA table_info(test_user_module_grants)');
  const names=['email','production','comments','materials','purchases','messenger','periodicals','personnel','revision','updated_at','updated_by'];
  ensure(columns.length===names.length&&names.every(name=>columns.some(c=>c.name===name))&&columns[0]?.pk===1,'Test-only grants table columns do not match');

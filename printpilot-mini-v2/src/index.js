@@ -34,6 +34,10 @@ function normalizeJob(data){
    if(data.dueDate!==''&&!validDate(data.dueDate))return null;
    result.dueDate=data.dueDate;
  }
+ if(Object.prototype.hasOwnProperty.call(data,'plannedMinutes')){
+   if(data.plannedMinutes!==null&&(!Number.isSafeInteger(data.plannedMinutes)||data.plannedMinutes<1||data.plannedMinutes>1440))return null;
+   result.plannedMinutes=data.plannedMinutes;
+ }
  return result;
 }
 function rowToJob(row){return {...safeJson(row.payload),revision:row.revision,archived:Boolean(row.archived),position:row.position,updatedAt:row.updated_at};}

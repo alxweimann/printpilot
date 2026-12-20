@@ -13,6 +13,7 @@ function setup(){
  sql.exec(readFileSync(new URL('../scripts/v21-test-periodicals.sql',import.meta.url),'utf8'));
  sql.exec(readFileSync(new URL('../scripts/v21-test-personnel.sql',import.meta.url),'utf8'));
  sql.exec(readFileSync(new URL('../scripts/v21-test-comment-reads.sql',import.meta.url),'utf8'));
+ sql.exec(readFileSync(new URL('../scripts/v21-test-machine-planning.sql',import.meta.url),'utf8'));
  for(const [role,id] of [['admin','owner'],['admin','admin'],['user','user'],['display','display']])sql.prepare('INSERT INTO users(email,role,initials) VALUES(?,?,?)').run(id+'@example.test',role,id.slice(0,2).toUpperCase()+id.slice(-1).toUpperCase());
  sql.exec("INSERT INTO test_superadmins(email) VALUES('owner@example.test')");
  const db={prepare(source){let args=[];const stmt=sql.prepare(source);return {bind(...values){args=values;return this},async first(){return stmt.get(...args)||null},async all(){return {results:stmt.all(...args)}},async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}}}},async batch(stmts){sql.exec('BEGIN');try{const results=[];for(const stmt of stmts)results.push(await stmt.run());sql.exec('COMMIT');return results}catch(e){sql.exec('ROLLBACK');throw e}}};
@@ -424,5 +425,31 @@ test('2.1 order management and per-account unread receipts: exact IDs, own exclu
  const h=await (await s.call('/')).text();assert.match(h,/\+ Neuer Auftrag/);assert.match(h,/id="fullOrderEditor"/);assert.match(h,/id="orderList"/);assert.match(h,/order-unread-badge/);assert.match(h,/markOrderComments/);for(const script of h.matchAll(/<script>([\s\S]*?)<\/script>/g))assert.doesNotThrow(()=>new Function(script[1]));
  const u=await (await s.call('/','GET',undefined,'user')).text();assert.doesNotMatch(u,/id="fullOrderEditor"/);assert.match(u,/id="orderList"/);for(const script of u.matchAll(/<script>([\s\S]*?)<\/script>/g))assert.doesNotThrow(()=>new Function(script[1]));
  await update(s,{comments:false});assert.equal((await s.call('/api/v2/comment-unread')).status,403);assert.equal((await s.call(path,'POST',{ids:[c]},'owner')).status,403);assert.doesNotMatch(await (await s.call('/')).text(),/id="unreadOverview"/);
+ }finally{s.sql.close()}
+});
+test('machine planning, job minute estimates and touch moves remain protected and revision checked',async()=>{
+ const s=setup();try{
+ await grant(s,'user',{production:true});await grant(s,'display',{production:true});
+ const path='/api/v2/machine-planning',profile={category:'Druck',active:true,minutes:[480,480,480,480,360,0,0],blocked:[{from:'2026-12-24',to:'2026-12-25',reason:'Wartung'}]};
+ const machines=await (await s.call(path)).json();const name=machines.machines[0].name;
+ assert.equal((await s.call(path,'PUT',{name,revision:0,profile},'user')).status,403);
+ assert.equal((await s.call(path,'PUT',{name,revision:0,profile},'owner',{noHeader:true})).status,415);
+ assert.equal((await s.call(path,'PUT',{name,revision:0,profile:{...profile,minutes:[-1,0,0,0,0,0,0]}})).status,422);
+ assert.equal((await s.call(path,'PUT',{name,revision:0,profile})).status,200);
+ assert.equal((await s.call(path,'PUT',{name,revision:0,profile})).status,409);
+ assert.deepEqual((await (await s.call(path,'GET',undefined,'display')).json()).machines.find(m=>m.name===name).profile,profile);
+ const job={id:'TOUCH-1',customer:'Test',product:'Flyer',quantity:'600',date:'2026-12-21',dueDate:'2026-12-25',status:'Freigegeben',machine:name,steps:[],fixed:true,plannedMinutes:90};
+ assert.equal((await s.call('/api/v2/jobs','POST',{...job,plannedMinutes:-1})).status,422);
+ const r=await s.call('/api/v2/jobs','POST',job);assert.equal(r.status,201);const j=(await r.json()).job;assert.equal(j.plannedMinutes,90);
+ const move='/api/v2/jobs/TOUCH-1/move',body={date:'2026-12-22',revision:j.revision,relativeId:null};
+ assert.equal((await s.call(move,'POST',body,'user')).status,403);
+ assert.equal((await s.call(move,'POST',body)).status,409);
+ assert.equal((await s.call(move,'POST',{...body,confirmFixedMove:true})).status,200);
+ assert.equal((await s.call(move,'POST',{...body,confirmFixedMove:true})).status,409);
+ const moved=(await (await s.call('/api/v2/jobs')).json()).jobs.find(x=>x.id===job.id);assert.equal(moved.date,'2026-12-22');assert.equal(moved.dueDate,job.dueDate);assert.equal(moved.plannedMinutes,90);
+ const h=await (await s.call('/')).text();assert.match(h,/id="timelineLock"/);assert.match(h,/touch-action:none/);assert.match(h,/pointercancel/);assert.match(h,/setPointerCapture/);assert.match(h,/id="machineManager"/);assert.match(h,/id="orderMinutes"/);assert.match(h,/paintCapacity\(\)/);for(const script of h.matchAll(/<script>([\s\S]*?)<\/script>/g))assert.doesNotThrow(()=>new Function(script[1]));
+ const u=await (await s.call('/','GET',undefined,'user')).text();assert.doesNotMatch(u,/id="timelineLock"/);assert.match(u,/id="machineManager"/);
+ const display=await (await s.call('/','GET',undefined,'display')).text();assert.doesNotMatch(display,/id="timelineLock"|id="machineManager"/);
+ await update(s,{production:false,comments:false});assert.equal((await s.call(path)).status,403);
  }finally{s.sql.close()}
 });

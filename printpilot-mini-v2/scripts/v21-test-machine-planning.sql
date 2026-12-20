@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS machine_planning (
+ machine TEXT PRIMARY KEY REFERENCES machines(name) ON DELETE CASCADE ON UPDATE CASCADE,
+ profile TEXT NOT NULL CHECK(json_valid(profile)),
+ revision INTEGER NOT NULL DEFAULT 1
+);

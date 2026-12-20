@@ -453,3 +453,20 @@ test('machine planning, job minute estimates and touch moves remain protected an
  await update(s,{production:false,comments:false});assert.equal((await s.call(path)).status,403);
  }finally{s.sql.close()}
 });
+test('compact timeline navigation groups calendar, actions and module links without duplicating IDs or exposing disabled modules',async()=>{
+ const s=setup();try{
+ await update(s,{periodicals:true,personnel:true});await grant(s,'user',{production:true,comments:true,personnel:true});await grant(s,'display',{production:true,periodicals:true});
+ for(const role of ['owner','user','display']){
+  const h=await (await s.call('/','GET',undefined,role)).text();
+  const header=h.match(/<header class="topbar pp-topbar">[\s\S]*?<\/header>/)?.[0];assert.ok(header);
+  const nav=h.match(/<nav id="ppModuleNav"[\s\S]*?<\/nav>/)?.[0];assert.ok(nav);
+  assert.match(header,/pp-date-controls/);assert.match(header,/pp-action-controls/);assert.match(header,/id="showCapacity"/);
+  assert.doesNotMatch(header,/href="\/(materials|purchases|periodicals|personnel|messenger)"|id="showMachines"|id="showOrderList"/);
+  for(const id of ['prev','today','next','week','day','timelineView','boardView','ppNavToggle','ppNavClose','showCapacity'])assert.equal((h.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id+' '+role);
+  if(role==='owner'){assert.match(nav,/id="showMachines"/);assert.match(nav,/id="showOrderList"/);assert.match(nav,/href="\/settings"/);assert.match(header,/id="showPeriodicals"/);assert.match(header,/id="showPersonnel"/);assert.match(header,/id="timelineLock"/)}
+  if(role==='user'){assert.doesNotMatch(nav,/href="\/settings"|href="\/materials"|href="\/periodicals"/);assert.match(nav,/href="\/personnel"/);assert.doesNotMatch(header,/id="timelineLock"|id="newOrder"/)}
+  if(role==='display'){assert.doesNotMatch(nav,/id="showMachines"|id="showOrderList"|href="\/personnel"|href="\/settings"/);assert.match(nav,/href="\/periodicals"/);assert.doesNotMatch(header,/id="unreadOverview"|id="newOrder"/)}
+  for(const script of h.matchAll(/<script>([\s\S]*?)<\/script>/g))assert.doesNotThrow(()=>new Function(script[1]));
+ }
+ }finally{s.sql.close()}
+});

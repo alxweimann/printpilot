@@ -1,5 +1,6 @@
 // Isolated 2.1 test entrypoint. NEVER use for production or the public preview.
 import app from './index.js';
+import {compactTimelineNavigation} from './compact-navigation-21.js';
 import {machinePlanning} from './machine-planning-api-21.js';
 import {machineTimeline} from './machine-timeline-21.js';
 import {commentReads} from './comment-reads-21.js';
@@ -159,7 +160,8 @@ export default {
     content=content.replace(/<a\b[^>]*\bhref="([^"]+)"[^>]*>[\s\S]*?<\/a>/gi,(link,href)=>{const k=moduleFor(href);return k&&(!active[k]||(k==='messenger'&&user.role==='display'))?'':link;});
     if(!active.comments)content=content.replace('body.append(commentsPanel(j));','/* Auftragskommentare deaktiviert. */').replace('</head>','<style>.comments-panel{display:none!important}</style></head>');
     const banner='<div style="background:#1c2a3d;color:#c5d5e9;padding:6px 14px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;font:12px/1.6 system-ui,sans-serif"><span>PRINTPILOT · 2.1 TEST · Musterdaten</span><a style="color:#add0ff" href="/">Start</a>'+(user.superadmin?'<a style="color:#a6e7d4;font-weight:700" href="/settings">Modulverwaltung · SUPERADMIN</a>':'')+'</div>';
-    content=content.replace(/<body\b[^>]*>/i,tag=>tag+banner);
+    if(targetPath==='/preview-21')content=compactTimelineNavigation(content,user.superadmin);
+    else content=content.replace(/<body\b[^>]*>/i,tag=>tag+banner);
     return new Response(content,{status:response.status,headers:outHeaders});
    }
    return new Response(response.body,{status:response.status,headers:outHeaders});

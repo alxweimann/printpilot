@@ -406,3 +406,61 @@ Laufrichtung, Bundzuwachs oder Maschinenfähigkeit; kein PDF/X-Zertifikat.
 Artwork-Beschnittdeckung nicht geprüft. Browser-E2E-Skript erweitert,
 aber im aktuellen Executor fehlt das Chromium-Binary; automatisierte
 PDF-, Raster- und lokale HTTP-Prüfungen laufen unabhängig davon.
+
+## Phase 6b: Duplex, gemeinsame Form, Marken und Laufrichtung
+
+Erweiterung der Step-&-Repeat-Engine (Planversion 2; v1-Pläne neu
+berechnen). Eine weitere ausgewählte Seite **derselben PDF** kann als
+Rückseite dienen. Die angezeigten TrimBox-Größen müssen physisch gleich
+sein (Toleranz 0,00001 mm), der geforderte Beschnitt muss auf beiden
+Seiten vorhanden sein. Keine Spiegelung oder Skalierung des Motivs.
+
+- `"back_page":2,"turn":"left_right","duplex_layout":"separate"`:
+  getrennte Formen; PDF-Seite 1 ist Schön-, PDF-Seite 2 Widerdruck.
+  Beim Wenden links/rechts wird die Position horizontal gespiegelt,
+  die zusätzliche Nutzenrotation der Rückseite ist -r (mod 360).
+  `"turn":"top_bottom"`: Position vertikal gespiegelt, Rotation 180-r.
+  Originale Seitenrotation/UserUnit werden weiterhin unabhängig berücksichtigt.
+- `"duplex_layout":"shared"`: **gemeinsame Druckform**, ein PDF-Bogen mit
+  Vorder- und Rückseiten in gegenüberliegenden Bogenhälften. Dieselbe
+  Form in zwei Druckgängen verwenden, Bogen dazwischen gemäß gewählter
+  Achse wenden. Paare sind im Plan nummeriert. Raster und Nutzenlimit
+  gelten pro Hälfte, maximal 1000 Nutzen insgesamt. Anzahl fertiger
+  Produkte pro Bogen nach beiden Druckgängen steht im Plan. Es wird
+  weiterhin nur eine Produkt-/Seitenpaarung unterstützt, keine Sammelform.
+- `"back_offset_mm":[1,-0.5]`: optionaler Widerdruckversatz ±20 mm
+  (positives X rechts, positives Y oben in der PDF des Widerdrucks).
+  Nur bei getrennten Formen; gemeinsame Form zwingend ohne relativen Versatz.
+  Die erlaubte Druckfläche wird aus beiden Seiten berechnet, sodass bei
+  Umstülpen insbesondere der gegenüberliegende Greiferrand berücksichtigt
+  wird. Eingabewerte sind Plan-Geometrie, keine kalibrierte Registerkorrektur.
+- `"sheet_grain":"width","product_grain":"height"`: vorgegebene
+  Laufrichtungsachsen entlang der angezeigten Bogen- bzw. Produktbreite/
+  höhe. Automatik schränkt die Drehung entsprechend ein; widersprüchliche
+  feste Drehung wird abgelehnt. Keine automatische Laufrichtungserkennung.
+- `"marks":{"crop":true,"registration":true,"length_mm":3,
+  "offset_mm":0.5,"crop_color":"black"}`: 0,1-mm-Vektor-Schneidemarken
+  in K100 oder alternativ `"registration"` (PDF-Separation /All).
+  Passerziele als vier Kreuze (je 5 mm breit/hoch, /All); eigener Streifen
+  im druckbaren Bereich. Markenlänge und Abstand ab BESCHNITTKANTE
+  sind einstellbar. Der Platz für Marken wird vor der Nutzenberechnung
+  reserviert; Schneidemarken in zu schmalen Zwischenschnitten werden
+  übersprungen und im Plan gezählt. Marken liegen außerhalb aller
+  Beschnittflächen, innerhalb der konfigurierten Druckfläche; gemeinsam
+  gedruckte Formen erhalten spiegelachsensymmetrische Marken. Separate
+  Widerdruckmarken werden ebenfalls geometrisch reflektiert und ggf.
+  verschoben. Keine Farbkontrollstreifen oder maschinenspezifischen Marken.
+- UI zeigt bei getrennten Formen beide Bogenseiten separat, inklusive
+  tatsächlicher Poppler-PDF-Vorschau und freigegebenem gemeinsamen ZIP.
+  Bei gemeinsamer Form sind V/R-Paare im schematischen Plan sichtbar.
+  `preview_side` (1/2) ist nur für die Vorschau relevant.
+
+Die PDF-Ausgabe verwendet getrennte Form-XObjects mit unveränderten
+dekodierten Quell-Inhaltsstreams und Ressourcen. Plan, Markenbefehle,
+Maße, Platzierung, PDF-Farbressource /All und Metadaten werden nach dem
+Schreiben geprüft. Rastertests prüfen zusätzlich die Ausrichtung sichtbar
+unterschiedlicher Rückseiten, HTTP-Tests beide Vorschauen und ZIP.
+Keine RIP-/Druckmaschinenfreigabe. Maschinenbedingte Wende- und
+Greiferkonventionen vor der Produktion prüfen; komplexe Transparenzen
+bleiben wie in Phase 6a ausgeschlossen. Browser-E2E bleibt ohne
+funktionsfähiges Chromium im aktuellen Executor offen.

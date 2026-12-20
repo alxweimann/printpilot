@@ -73,6 +73,24 @@ class ServiceTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(body)) as z:
             p=z.read('imposed.pdf');audit=json.loads(z.read('impose-report.json'));self.assertEqual(audit['output_sha256'],hashlib.sha256(p).hexdigest());self.assertEqual(len(PdfReader(io.BytesIO(p)).pages),1)
 
+    @unittest.skipUnless(shutil.which('pdftoppm'), 'Poppler missing')
+    def test_duplex_marks_preview_both_sides_and_download(self):
+        from pypdf.generic import DecodedStreamObject
+        w=PdfWriter()
+        for color in ('1 0 0','0 0 1'):
+            page=w.add_blank_page(80,60);page[NameObject('/TrimBox')]=RectangleObject((0,0,80,60))
+            stream=DecodedStreamObject();stream.set_data((color+' rg 0 0 80 60 re f').encode());page[NameObject('/Contents')]=w._add_object(stream)
+        out=io.BytesIO();w.write(out);pdf=out.getvalue()
+        req={'source':hashlib.sha256(pdf).hexdigest(),'options':{'page':1,'back_page':2,'turn':'top_bottom','sheet_mm':[120,120],'margins_mm':[5,5,5,10],'bleed_mm':0,'gap_mm':[2,2],'rotation':'auto','marks':{'crop':True,'registration':True}}}
+        call=lambda stage,r:self.post('/api/impose-'+stage+'?'+urlencode({'request':json.dumps(r)}),pdf)
+        status,body,_=call('plan',req);self.assertEqual(status,200,body[:300]);draft=json.loads(body);req['token']=draft['token'];self.assertEqual(len(draft['plan']['sides']),2)
+        png=[]
+        for i in (1,2):
+            status,body,_=call('preview',{**req,'preview_side':i});self.assertEqual(status,200,body[:300]);self.assertTrue(body.startswith(b'\x89PNG'));png.append(body)
+        self.assertNotEqual(*png);self.assertEqual(call('preview',{**req,'preview_side':3})[0],422)
+        status,body,_=call('apply',{**req,'approve':True});self.assertEqual(status,200,body[:300])
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            p=z.read('imposed.pdf');audit=json.loads(z.read('impose-report.json'));self.assertEqual(audit['output_sha256'],hashlib.sha256(p).hexdigest());self.assertEqual(len(PdfReader(io.BytesIO(p)).pages),2)
     def test_inspection(self):
         status, body, _ = self.post('/api/inspect?width=210&height=297')
         self.assertEqual(status, 200)

@@ -95,6 +95,13 @@ def main():
                 with tab.expect_download(timeout=90000) as downloaded:
                     tab.locator('#imposeApply').click()
                 assert downloaded.value.suggested_filename.endswith('-druckbogen.zip')
+                tab.locator('#imposeDuplex').select_option('separate')
+                tab.locator('#imposeBackPage').fill('1')
+                # Source page 2 is rotated: use identical displayed dimensions
+                # only after switching to a matching fixture; here fail closed.
+                tab.locator('#imposePlan').click()
+                expect(tab.locator('#imposeStatus')).to_contain_text('sizes must match',timeout=20000)
+                expect(tab.locator('#imposeApply')).to_be_disabled()
                 if os.environ.get('VIEWER_SCREENSHOT'): tab.screenshot(path=os.environ['VIEWER_SCREENSHOT'])
                 assert not errors, errors
                 browser.close()

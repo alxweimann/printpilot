@@ -16,4 +16,4 @@ details{margin:0 0 16px}summary{cursor:pointer;color:var(--accent);font-size:13p
 
 #bleedPreviewOpen{display:inline-block;color:var(--accent);font-size:12px;margin:6px 0}
 #imposeLayout,#imposePreviewImage{display:block;width:100%;height:auto;border-radius:6px;border:1px solid var(--line,#444)}
-#imposeGrid[hidden],#imposeLimitWrap[hidden],#imposeLayoutWrap[hidden],#imposePreviewWrap[hidden]{display:none}
+#imposeGrid[hidden],#imposeOffsets[hidden],#imposeSideWrap[hidden],#imposeDuplexFields[hidden],#imposeCropFields[hidden],#imposeLimitWrap[hidden],#imposeLayoutWrap[hidden],#imposePreviewWrap[hidden]{display:none}

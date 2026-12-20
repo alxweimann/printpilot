@@ -10,6 +10,7 @@ import {makeSecurityCenter} from './security-center.mjs';
 import {makeChatModel} from './chat-model.mjs';
 import {makeMatrixUiSession} from './ui-session.mjs';
 import {makeSasSession} from './sas-session.mjs';
+import {makeRecoveryKeyAccess} from './recovery-key-access.mjs';
 const base=process.env.PP_MATRIX_TEST_URL,secret=process.env.PP_MATRIX_TEST_REGISTRATION;
 if(process.env.PP_MATRIX_DISPOSABLE!=='true'||!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(base||'')||!secret||secret.length<32)throw Error('Local disposable test only');
 logger.setLevel('silent');
@@ -22,13 +23,16 @@ async function raw(path,opts={}){
 async function account(name){
  const password=randomBytes(24).toString('hex'),nonce=(await raw('/_synapse/admin/v1/register')).data.nonce;assert.ok(nonce);
  const mac=createHmac('sha1',secret).update([nonce,name,password,'notadmin'].join('\0')).digest('hex');
- const result=await raw('/_synapse/admin/v1/register',{method:'POST',body:{nonce,username:name,password,admin:false,mac}});assert.equal(result.status,200);return {name,password};
+ const result=await raw('/_synapse/admin/v1/register',{method:'POST',body:{nonce,username:name,password,admin:false,mac}});assert.equal(result.status,200);
+ // Shared-secret registration issues a provisional login/device; remove it so the actual first device is unambiguous.
+ if(result.data.access_token)assert.equal((await raw('/_matrix/client/v3/logout',{method:'POST',token:result.data.access_token,body:{}})).status,200);
+ return {name,password};
 }
-async function device(a,display,{signed=true,recovery=null}={}){
+async function device(a,display,{signed=true,recovery=null,scoped=false}={}){
  const login=await raw('/_matrix/client/v3/login',{method:'POST',body:{type:'m.login.password',identifier:{type:'m.id.user',user:a.name},password:a.password,initial_device_display_name:display}});
  assert.equal(login.status,200);
- const ephemeral=new Map(recovery||[]);
- const client=createClient({baseUrl:base,userId:login.data.user_id,deviceId:login.data.device_id,accessToken:login.data.access_token,cryptoCallbacks:{
+ const ephemeral=new Map(recovery||[]),keyAccess=scoped?makeRecoveryKeyAccess():null;
+ const client=createClient({baseUrl:base,userId:login.data.user_id,deviceId:login.data.device_id,accessToken:login.data.access_token,cryptoCallbacks:keyAccess?.callbacks||{
   async getSecretStorageKey({keys}){for(const id of Object.keys(keys)){if(ephemeral.has(id))return [id,ephemeral.get(id)]}return null},
   cacheSecretStorageKey(id,info,key){ephemeral.set(id,key)}
  }});
@@ -42,12 +46,54 @@ async function device(a,display,{signed=true,recovery=null}={}){
   if(!recovery)await crypto.bootstrapSecretStorage({createSecretStorageKey:()=>crypto.createRecoveryKeyFromPassphrase(),setupNewKeyBackup:true});
   await until(async()=>await crypto.isCrossSigningReady()&&await crypto.isSecretStorageReady()&&(await crypto.getDeviceVerificationStatus(client.getUserId(),client.getDeviceId()))?.signedByOwner,'cross-signing and recovery');
  }
- return {client,secure,token:login.data.access_token,crypto,recovery:ephemeral};
+ return {client,secure,token:login.data.access_token,crypto,recovery:ephemeral,keyAccess};
 }
 const eventIn=(c,id,eventId)=>c.getRoom(id)?.getLiveTimeline().getEvents().find(e=>e.getId()===eventId);
 let phase='initialization';
 try{
  const [alice,bob,outsider]=await Promise.all([account('fictionalice'),account('fictionbob'),account('fictionother')]);
+ phase='first-device setup and user recovery key';
+ const newAccount=await account('fictionrecovery');
+ const initial=await device(newAccount,'First device',{signed:false,scoped:true});
+ const recoveryClient=d=>makeMatrixUiSession(d.client,d.secure,makeSecurityCenter(d.client),{
+  expectedUserId:d.client.getUserId(),authorize:async()=>({allowed:true,userId:d.client.getUserId(),people:[]}),
+  recoveryKeyAccess:d.keyAccess,authUpload:async makeRequest=>makeRequest({type:'m.login.password',identifier:{type:'m.id.user',user:newAccount.name},password:newAccount.password})
+ });
+ const initialUi=recoveryClient(initial);
+ assert.equal((await initialUi.recovery.state()).canInitialize,true);
+ let savedKey;
+ await assert.rejects(initialUi.recovery.initialize(async key=>{assert.ok(key);return false}));
+ await until(async()=> (await initialUi.recovery.state()).stage==='setup','recovery setup after cancellation');
+ assert.equal((await initial.crypto.getSecretStorageStatus()).defaultKeyId,null);
+ assert.equal(await initial.crypto.getKeyBackupInfo(),null);
+ await initialUi.recovery.setup(async key=>{savedKey=key;return true});
+ assert.ok(savedKey);assert.equal((await initialUi.recovery.state()).stage,'restore');
+ const originalIdentity=await initial.crypto.getCrossSigningKeyId(),originalBackup=await initial.crypto.getKeyBackupInfo();
+ assert.ok(originalIdentity&&originalBackup.version);
+ await assert.rejects(initialUi.recovery.setup(async()=>true));
+ const partner=await device(await account('fictionrecoverypartner'),'Recovery test peer');
+ const historyRoom=(await partner.secure.createPrivateRoom({members:[initial.client.getUserId()],direct:true})).room_id;
+ await until(()=>initial.client.getRoom(historyRoom)?.getMyMembership()==='invite','recovery history invite');
+ await initial.client.joinRoom(historyRoom);
+ await until(()=>partner.client.getRoom(historyRoom)?.getJoinedMembers().length===2,'recovery history room joined');
+ const historic='Historical encrypted test '+randomBytes(8).toString('hex');
+ const historicEvent=(await partner.secure.sendText(historyRoom,historic)).event_id;
+ await until(async()=>{const event=eventIn(initial.client,historyRoom,historicEvent);return event&&await initial.secure.readText(historyRoom,event)===historic},'history received');
+ await until(async()=> (await raw('/_matrix/client/v3/room_keys/version',{token:initial.token})).data.count>0,'historical encrypted backup uploaded',60000);
+ const newPhone=await device(newAccount,'Recovery phone',{signed:false,scoped:true});
+ const recoveryUi=recoveryClient(newPhone);
+ assert.equal((await recoveryUi.recovery.state()).stage,'restore');
+ await assert.rejects(recoveryUi.recovery.restore('wrong recovery key'));
+ assert.equal((await recoveryUi.status()).signed,false);
+ const result=await recoveryUi.recovery.restore(savedKey);savedKey='';
+ assert.ok(result.ready&&result.imported>0);
+ await until(async()=> (await recoveryUi.status()).ready,'recovered phone ready');
+ await until(async()=>{const event=eventIn(newPhone.client,historyRoom,historicEvent);return event&&await newPhone.secure.readText(historyRoom,event)===historic},'historical message decrypted after recovery');
+ assert.equal(await newPhone.crypto.getCrossSigningKeyId(),originalIdentity);
+ assert.equal((await newPhone.crypto.getKeyBackupInfo()).version,originalBackup.version);
+ assert.equal(await newPhone.keyAccess.callbacks.getSecretStorageKey({keys:{}}),null);
+ console.log('PASS: first-device setup, explicit recovery-key save, cancelled setup, wrong-key rejection and non-destructive recovery on another device.');
+ initialUi.close();recoveryUi.close();
  phase='verified devices and recovery';
  const a=await device(alice,'Test workstation'),b=await device(bob,'Test phone'),o=await device(outsider,'Unrelated test device',{signed:false});
  phase='private encrypted room';

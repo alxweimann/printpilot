@@ -169,3 +169,54 @@ Hosting oder Cloudflare-Deployment. Die DOM-Tests ersetzen keinen Browser-
 oder Mobilgeräte-Systemtest. Interaktive Recovery-/Ersteinrichtung samt
 sicherer Browser-Session (IndexedDB, Kontenzuordnung, Rechteentzug) und
 Geräteentzug-Oberfläche sind weiterhin offen; kein produktiver Einsatz.
+
+## 20.12.2026 – Ersteinrichtung und Schlüsselwiederherstellung
+
+Die isolierte Geräte-/Sicherheitsoberfläche bietet jetzt die erstmalige
+Verschlüsselungseinrichtung, das ausdrückliche Sichern des persönlichen
+Wiederherstellungsschlüssels und die Wiederherstellung per maskierter Eingabe.
+`matrix/recovery-key-access.mjs` stellt die vor SDK-Initialisierung zu
+installierenden CryptoCallbacks bereit. Die Schlüsselbytes werden nur
+während des jeweiligen Vorgangs im Arbeitsspeicher gehalten und die
+anwendungseigenen Bytekopien danach gelöscht. Keine Speicherung des
+Wiederherstellungsschlüssels in Browser-Speichern, PrintPilot-Datenbank oder
+Worker. SDK-Geräteschlüssel bleiben davon getrennt. Das Schließen vor
+Bestätigung bricht die Schlüsselanzeige ab; bei entzogenem UI-Zugriff wird
+der angezeigte/eingegebene Schlüssel entfernt.
+
+Die erste Einrichtung ist nur bei genau einem registrierten Gerät, fehlender
+Matrix-Cross-Signing-Identität, fehlendem Secret Storage und definitiv
+fehlendem Server-Backup verfügbar. Eine authentifizierende UIA-Funktion muss
+vom vertrauenswürdigen Sitzungsaufbau übergeben werden; kein Passwort wird im
+Dialog gespeichert oder an PrintPilot weitergeleitet. Bereits vorhandene
+Identitäten werden nicht mit einem Reset-Pfad überschrieben. Nach
+Schlüsselanzeige muss der Nutzer die Sicherung bestätigen. Ein Abbruch davor
+lässt die bereits eingerichtete Cross-Signing-Identität ohne neuen
+Wiederherstellungsspeicher bestehen und ermöglicht späteren sicheren Versuch.
+Vor der Backup-Erstellung wird der Serverstatus frisch abgefragt; nur ein
+explizites Matrix M_NOT_FOUND gilt als Abwesenheit, nicht ein Netzwerkfehler.
+Eine serverseitig serialisierte Erstinitialisierung zur Vermeidung
+gleichzeitiger Einrichtungsversuche gehört noch zur späteren Integration.
+
+Bei der Wiederherstellung wird der eingegebene Schlüssel lokal mit dem
+SDK validiert und geprüft, ob alle benötigten Secrets entschlüsselbar sind.
+Jede Aufforderung zum erneuten Hochladen einer Cross-Signing-Identität wird
+verweigert. Nach der vom SDK bestätigten Gerätevertrauensprüfung kann ein
+signiertes und zum privaten Backup-Schlüssel passendes Nachrichtenbackup
+importiert werden. Die Zahl der importierten Schlüssel ist sichtbar; eine
+vollständige Wiederherstellung aller Nachrichten wird nicht versprochen, da
+nur tatsächlich vorhandene Backups/Schlüssel wiederherstellbar sind.
+
+**Validierung:** 151/151 lokale Node-Tests. Der echte temporäre
+Synapse-Integrationstest (Matrix SDK 45.4.0, Synapse 1.167.1) ist vollständig
+bestanden: erste Geräteidentität und neuer Schlüsselspeicher, Abbruch vor
+Speichern, falscher Recovery-Key, erfolgreicher Import vorhandener
+verschlüsselter Nachrichten-Keys auf neuem Gerät und nachweislich
+entschlüsselte historische Testnachricht; unveränderte Identität und
+Backup-Version, SAS, Rechteprüfung, Geräteentzug, verschlüsselte
+Direkt-/Gruppennachrichten weiterhin bestanden. Kein Hosting,
+kein produktiver Deployment-Schritt. DOM-Tests sind noch kein
+Browser-/Mobilgeräte-Systemtest. Offen: sicherer Browser-Sitzungsaufbau
+mit exklusiver Geräteablage und Login-/UIA-Anbindung, serverseitig
+verbindliche PrintPilot-/Matrix-Konten- und Rechtezuordnung, interaktive
+Geräteentzug-Oberfläche und die abschließenden Systemtests.

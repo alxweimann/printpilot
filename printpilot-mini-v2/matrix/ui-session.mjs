@@ -6,13 +6,13 @@ import {makeSasSession} from './sas-session.mjs';
 const denied=()=>Error('Messenger-Zugriff nicht bestätigt.');
 const domain=id=>id.slice(id.indexOf(':')+1);
 const validId=id=>typeof id==='string'&&/^@[a-z0-9._=+\/-]+:[a-z0-9.-]+(?::\d+)?$/i.test(id);
-export function makeMatrixUiSession(client,secure,security,{expectedUserId,authorize}={}){
+export function makeMatrixUiSession(client,secure,security,{expectedUserId,authorize,recoveryKeyAccess,authUpload}={}){
  const me=client.getUserId();
  if(!validId(me)||me!==expectedUserId||typeof authorize!=='function')throw denied();
  const model=makeChatModel(client,secure,security);
  let closed=false,recovery,sas;
  const verification=()=>sas??=makeSasSession(client);
- const keys=()=>recovery??=makeRecovery(client);
+ const keys=()=>recovery??=makeRecovery(client,{keyAccess:recoveryKeyAccess,authUpload,guard:access});
  async function access(){
   if(closed)throw denied();
   const a=await authorize();
@@ -97,8 +97,12 @@ export function makeMatrixUiSession(client,secure,security,{expectedUserId,autho
    if(!event||await secure.readText(id,event)===null||closed)throw denied();
    return client.sendReadReceipt(event,'m.read.private');
   },
-  async setupRecovery(confirmSaved){await access();return keys().setup(async key=>{await access();const confirmed=await confirmSaved(key);await access();return confirmed})},
-  async restoreRecovery(){await access();return keys().restore()},
+  recovery:recoveryKeyAccess?Object.freeze({
+   state:async()=>{await access();return keys().state()},
+   initialize:async confirm=>{await access();return keys().initialize(async key=>{await access();const ok=await confirm(key);await access();return ok})},
+   setup:async confirm=>{await access();return keys().setup(async key=>{await access();const ok=await confirm(key);await access();return ok})},
+   restore:async encoded=>{await access();return keys().restore(encoded)}
+  }):null,
   verification:Object.freeze({
    list:async()=>{await access();return verification().list()},
    request:async id=>{await access();return verification().request(id)},

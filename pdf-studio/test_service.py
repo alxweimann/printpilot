@@ -1,4 +1,7 @@
 import http.client
+import hashlib
+import io
+import zipfile
 import json
 import shutil
 import tempfile
@@ -82,6 +85,21 @@ class ServiceTests(unittest.TestCase):
         report=json.loads(body);self.assertEqual(report['preflight']['settings']['image_ppi'],150);self.assertEqual(report['tolerance_mm'],'0.5')
         for query in ('profile=offset&settings=null','settings=%7B%7D','profile=offset&settings=%7B%22image_ppi%22%3A0%7D','tolerance=-1'):
             self.assertEqual(self.post('/api/inspect?'+query)[0],400)
+
+    def test_correction_zip_and_guards(self):
+        options={'operation':'rotate','page':1,'degrees':90}
+        source=hashlib.sha256(self.pdf).hexdigest();query={'options':json.dumps(options),'source':source}
+        status,body,_=self.post('/api/edit-plan?'+urlencode(query));self.assertEqual(status,200,body)
+        plan=json.loads(body);query['token']=plan['token']
+        self.assertEqual(self.post('/api/edit?'+urlencode(query))[0],400)
+        query['approve']='1';bad={**query,'token':'0'*64}
+        self.assertEqual(self.post('/api/edit?'+urlencode(bad))[0],422)
+        self.assertEqual(self.post('/api/edit-plan?'+urlencode({**query,'source':'0'*64}))[0],422)
+        status,body,headers=self.post('/api/edit?'+urlencode(query));self.assertEqual(status,200,body[:400]);self.assertEqual(headers['Content-Type'],'application/zip')
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            audit=json.loads(z.read('correction-report.json'));pdf=z.read('corrected.pdf')
+            self.assertEqual(audit['output_sha256'],hashlib.sha256(pdf).hexdigest());self.assertEqual(audit['source_sha256'],source)
+            self.assertEqual(audit['after']['pages'][0]['rotation'],90);self.assertFalse(audit['production_approved'])
 
     def test_invalid_page(self):
         self.assertEqual(self.post('/api/preview?page=3')[0], 422)

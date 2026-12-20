@@ -1,5 +1,7 @@
 """Local development PDF service. Not a network-facing production service."""
 import argparse
+import hashlib
+import zipfile
 import json
 import shutil
 import socket
@@ -61,6 +63,37 @@ def render_page(path, report, page_number, directory):
     return data
 
 
+def plan_token(plan):
+    return hashlib.sha256(json.dumps(plan,sort_keys=True,separators=(',',':'),ensure_ascii=True).encode()).hexdigest()
+
+
+def run_edit_plan(path, options):
+    command=[sys.executable,str(ROOT/'correction.py'),'plan',str(path),options['operation']]
+    for key in ('target','tolerance','page','degrees','position','size_mm'):
+        if key in options:
+            value=options[key]
+            command.extend(['--'+key.replace('_','-'),*map(str,value if isinstance(value,list) else [value])])
+    result=subprocess.run(command,capture_output=True,timeout=30)
+    if result.returncode:
+        raise WorkError('Korrektur nicht möglich: '+result.stderr.decode(errors='replace')[-350:].strip())
+    return json.loads(result.stdout)
+
+
+def run_edit(path,directory,plan,profile,settings):
+    plan_path=directory/'plan.json';plan_path.write_text(json.dumps(plan))
+    output=directory/'corrected.pdf';audit=directory/'correction-report.json'
+    command=[sys.executable,str(ROOT/'correction.py'),'apply',str(path),str(plan_path),str(output),str(audit),'--approve']
+    if profile: command.extend(['--profile',profile])
+    if settings is not None: command.extend(['--profile-settings',json.dumps(settings,allow_nan=False)])
+    result=subprocess.run(command,capture_output=True,timeout=60)
+    if result.returncode: raise WorkError('Korrektur abgebrochen: '+result.stderr.decode(errors='replace')[-350:].strip())
+    archive=directory/'correction.zip'
+    with zipfile.ZipFile(archive,'w',compression=zipfile.ZIP_DEFLATED) as z:
+        z.write(output,'corrected.pdf');z.write(audit,'correction-report.json')
+    if archive.stat().st_size>MAX_BYTES*2: raise WorkError('Ausgabepaket zu groß.')
+    return archive.read_bytes()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'PrintPilot-PDF-Studio/0.1'
     sys_version = ''
@@ -103,7 +136,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.error(403, 'Nur lokale Aufrufe sind zulässig.')
         parsed = urlsplit(self.path)
-        if parsed.path not in ('/api/inspect', '/api/preview'):
+        if parsed.path not in ('/api/inspect', '/api/preview', '/api/edit-plan', '/api/edit'):
             return self.error(404, 'Nicht gefunden.')
         if self.headers.get('Content-Type') != 'application/pdf' or self.headers.get('Transfer-Encoding'):
             return self.error(415, 'PDF als application/pdf erforderlich.')
@@ -114,10 +147,36 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 < size <= MAX_BYTES:
             return self.error(413, 'PDF darf maximal 100 MiB groß sein.')
         try:
-            params = parse_qs(parsed.query, max_num_fields=6, strict_parsing=True)
+            params = parse_qs(parsed.query, max_num_fields=10, strict_parsing=True)
             if any(len(values) != 1 for values in params.values()):
                 raise ValueError()
-            if parsed.path == '/api/inspect':
+            if parsed.path in ('/api/edit-plan','/api/edit'):
+                raw_options=params.pop('options',[None])[0]
+                if raw_options is None or len(raw_options)>2048: raise ValueError()
+                options=json.loads(raw_options)
+                if not isinstance(options,dict) or options.get('operation') not in ('trim','rotate','insert_blank','remove_blank'): raise ValueError()
+                allowed={'trim':{'operation','target','tolerance'},'rotate':{'operation','page','degrees'},'insert_blank':{'operation','position','size_mm'},'remove_blank':{'operation','page'}}[options['operation']]
+                if set(options)!=allowed: raise ValueError()
+                for key in ('target','size_mm'):
+                    if key in options and (not isinstance(options[key],list) or len(options[key])!=2 or any(isinstance(v,bool) or not isinstance(v,(str,int,float)) or not Decimal('0.01')<=Decimal(str(v))<=Decimal('100000') for v in options[key])): raise ValueError()
+                for key in ('page','degrees','position'):
+                    if key in options and type(options[key]) is not int: raise ValueError()
+                if 'tolerance' in options and (isinstance(options['tolerance'],bool) or not isinstance(options['tolerance'],(int,float,str)) or not Decimal('0')<=Decimal(str(options['tolerance']))<=Decimal('10')): raise ValueError()
+                expected_token=params.pop('token',[None])[0]
+                expected_source=params.pop('source',[None])[0]
+                if not expected_source or len(expected_source)!=64 or any(c not in '0123456789abcdef' for c in expected_source): raise ValueError()
+                approved=params.pop('approve',[None])[0]
+                if parsed.path=='/api/edit' and (approved!='1' or not expected_token or len(expected_token)!=64): raise ValueError()
+                profile=params.pop('profile',[None])[0]
+                if profile not in (None,'offset','digital'): raise ValueError()
+                raw_settings=params.pop('settings',[None])[0];settings=None
+                if raw_settings is not None:
+                    if profile is None or len(raw_settings)>4096: raise ValueError()
+                    settings=json.loads(raw_settings)
+                    if not isinstance(settings,dict): raise ValueError()
+                    get_profile(profile,settings)
+                if params: raise ValueError()
+            elif parsed.path == '/api/inspect':
                 profile = params.pop('profile', [None])[0]
                 if profile not in (None, 'offset', 'digital'):
                     raise ValueError()
@@ -159,6 +218,16 @@ class Handler(BaseHTTPRequestHandler):
                             raise WorkError('Unvollständige PDF-Datei.')
                         out.write(chunk)
                         remaining -= len(chunk)
+                if parsed.path in ('/api/edit-plan','/api/edit'):
+                    plan=run_edit_plan(path,options)
+                    if plan['source_sha256']!=expected_source: raise WorkError('Dateirevision stimmt nicht mit dem Prüfbericht überein.')
+                    token=plan_token(plan)
+                    if parsed.path=='/api/edit-plan':
+                        self.respond(200,json.dumps({'plan':plan,'token':token}).encode(),'application/json; charset=utf-8')
+                    else:
+                        if token!=expected_token: raise WorkError('Korrekturplan hat sich geändert. Erneut prüfen und bestätigen.')
+                        self.respond(200,run_edit(path,directory,plan,profile,settings),'application/zip')
+                    return
                 report = run_inspection(path, target, profile, settings, tolerance)
                 if parsed.path == '/api/inspect':
                     self.respond(200, json.dumps(report).encode(), 'application/json; charset=utf-8')

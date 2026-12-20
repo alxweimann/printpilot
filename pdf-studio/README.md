@@ -114,6 +114,48 @@ Der Bericht begrenzt Listen auf jeweils 5000 Datensätze und markiert Kürzungen
 Die Korrekturplanung erstellt ausschließlich Vorschläge zur TrimBox-Normalisierung
 innerhalb der Toleranz, bei vorhandener, plausibler Box-Geometrie. Der Plan enthält
 SHA-256 der Eingabe, alte/neue Koordinaten, Zielmaß, Seitenzahl sowie eine zwingende
-Anforderung an Inhaltsprüfung und explizite Freigabe. **Es wird noch keine PDF
-geschrieben oder geändert.** Ein späterer Ausführungsdienst muss den Hash und alle
-Vorbedingungen erneut prüfen und die Korrektur auf einer Kopie durchführen.
+Anforderung an Inhaltsprüfung und explizite Freigabe. Diese Planungsfunktion allein schreibt keine PDF. Der nachfolgende
+Ausführungsdienst prüft den Hash und alle Vorbedingungen nochmals und führt die
+Korrektur auf einer Kopie aus.
+
+## Phase 3: PDF Correction Engine (erste konservative Version)
+
+Im Viewer: PDF prüfen, Aktion auswählen, **Korrekturplan erstellen**, Änderungen
+kontrollieren und ausdrücklich bestätigen. Anschließend wird ein ZIP mit
+`corrected.pdf` und `correction-report.json` heruntergeladen. Die geöffnete
+Originaldatei bleibt unverändert. Der ZIP-Dateiname basiert auf dem Originalnamen.
+
+Die erste Version unterstützt:
+- TrimBox-Normalisierung aller geeigneten Seiten innerhalb der gewählten Toleranz
+  (keine Skalierung, keine Änderung von MediaBox, CropBox, BleedBox oder ArtBox).
+- Drehung einer Seite um 90/180/270 Grad relativ zum vorhandenen Rotate-Wert.
+- Einfügen einer leeren Seite an gewählter Position mit explizitem Format.
+- Entfernen einer nachweislich leeren Seite (keine Inhaltsoperatoren, keine
+  Annotationen; keine Löschung aufgrund vermeintlicher optischer Leere).
+
+CLI-Beispiel:
+
+    python correction.py plan original.pdf trim --target 210 297 --tolerance 0.25 > plan.json
+    python correction.py apply original.pdf plan.json corrected.pdf correction-report.json --approve --profile offset
+
+Für andere Aktionen: `plan original.pdf rotate --page 1 --degrees 90`,
+`plan original.pdf insert_blank --position 2 --size-mm 210 297`,
+`plan original.pdf remove_blank --page 2`. Positions- und Seitenzahlen sind 1-basiert.
+
+Der Ausführungsdienst bindet den Plan an SHA-256 der Eingabe, rekonstruiert ihn aus
+der privaten Eingabekopie und akzeptiert keine veränderten Aktionen. Er schreibt
+mit pypdf in eine neue PDF, öffnet diese erneut, kontrolliert Seitenabbildung,
+Rahmen, Rotation, Inhalts-/Ressourcenfingerprints, Dokumentkatalog und Metadaten.
+Bei Abweichungen bricht er ab. Das Protokoll enthält Vorher-/Nachher-Geometrie,
+optional die Teil-Preflight-Berichte, Prüfsummen, Aktionen und Prüfergebnis.
+Es entstehen keine Ausgabedateien, wenn eine Vorbedingung/Nachprüfung fehlschlägt;
+vorhandene Zielpfade werden nicht überschrieben.
+
+**Grenzen:** pypdf ist ein vollständiger PDF-Rewrite, keine Garantie für generelle
+visuelle Äquivalenz oder PDF/X-Konformität. Der Medienrahmen-Rastervergleich ist
+bisher ein Regressionstest eines Testdokuments, keine automatische RIP-Prüfung
+jeder Kundendatei. Eingeschränkte PDF-Typen (z.B. Formulare, Signaturen,
+Dokumentstruktur-Tags, Kommentare, Lesezeichen, optionale Inhalte und benannte
+Ressourcen im Katalog) werden vorsorglich abgelehnt. Noch keine freie Bearbeitung
+aller Boxen, ICC-Konvertierung, Beschnittgenerierung, oder Produktionsfreigabe.
+Nur lokale vertrauenswürdige PDFs; keine öffentliche Bereitstellung des Dienstes.

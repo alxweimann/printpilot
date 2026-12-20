@@ -75,6 +75,14 @@ def main():
                 tab.locator('#zoom').select_option('150')
                 assert tab.locator('#paper').evaluate('(n)=>parseFloat(n.style.width)')>1600
                 tab.locator('#zoom').select_option('fit')
+                tab.locator('#editOperation').select_option('rotate')
+                tab.locator('#prepareEdit').click()
+                expect(tab.locator('#approvalLabel')).to_be_visible(timeout=20000)
+                expect(tab.locator('#applyEdit')).to_be_disabled()
+                tab.locator('#approveEdit').check()
+                with tab.expect_download(timeout=90000) as downloaded:
+                    tab.locator('#applyEdit').click()
+                assert downloaded.value.suggested_filename.endswith('-korrigiert.zip')
                 if os.environ.get('VIEWER_SCREENSHOT'): tab.screenshot(path=os.environ['VIEWER_SCREENSHOT'])
                 assert not errors, errors
                 browser.close()

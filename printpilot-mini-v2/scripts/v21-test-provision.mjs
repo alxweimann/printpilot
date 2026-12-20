@@ -63,7 +63,7 @@ function config(id,enabled=false){
 async function smoke(){
  for(let retry=0;retry<6;retry++){
   let ok=true;
-  for(const path of ['/','/preview-21','/materials','/purchases','/messenger','/settings','/api/v2/test/modules','/api/v2/jobs','/api/v2/materials','/api/v2/purchases','/api/v2/messenger']){
+  for(const path of ['/','/preview-21','/materials','/purchases','/messenger','/settings','/api/v2/test/modules','/api/v2/jobs','/api/v2/materials','/api/v2/purchases','/api/v2/messenger','/periodicals','/api/v2/periodicals']){
    const res=await fetch('https://'+HOST+path,{redirect:'manual',headers:{'CF-Access-Authenticated-User-Email':'spoof@example.test','CF-Access-Jwt-Assertion':'invalid-test-token'}});
    if(![302,303,307,308,401,403].includes(res.status)){ok=false;break}
    if([302,303,307,308].includes(res.status)){
@@ -123,6 +123,7 @@ async function main(){
  wrangler('d1','migrations','apply',D,'--remote','--config','wrangler-v21-test.generated.json');
  wrangler('d1','execute',D,'--remote','--config','wrangler-v21-test.generated.json','--file','scripts/v21-test-seed.sql');
  wrangler('d1','execute',D,'--remote','--config','wrangler-v21-test.generated.json','--file','scripts/v21-test-user-modules.sql');
+ wrangler('d1','execute',D,'--remote','--config','wrangler-v21-test.generated.json','--file','scripts/v21-test-periodicals.sql');
  const q=(await api('/d1/database/'+id+'/query',{method:'POST',body:{sql:"SELECT (SELECT marker FROM printpilot_test_environment WHERE id=1) AS marker,(SELECT count(*) FROM jobs) AS jobs,(SELECT count(*) FROM materials) AS materials,(SELECT count(*) FROM users) AS users,(SELECT count(*) FROM messenger_messages) AS messages,(SELECT count(*) FROM purchase_offers) AS offers"}})).result;
  const row=q?.[0]?.results?.[0];
  ensure(row?.marker===MARK&&row.jobs===3&&row.materials===3&&row.users===0&&row.messages===0&&row.offers===3,'Seed/empty-user verification failed');
@@ -162,3 +163,4 @@ async function activate(id,w,baseline,owner){
  console.log('Protected test URL: https://'+HOST+'/ ; one confirmed SUPERADMIN, no other test users.');
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1});
+

@@ -10,6 +10,7 @@ function setup(){
  for(const file of readdirSync(dir).filter(x=>x.endsWith('.sql')).sort())sql.exec(readFileSync(new URL(file,dir),'utf8'));
  sql.exec(readFileSync(new URL('../scripts/v21-test-seed.sql',import.meta.url),'utf8'));
  sql.exec(readFileSync(new URL('../scripts/v21-test-user-modules.sql',import.meta.url),'utf8'));
+ sql.exec(readFileSync(new URL('../scripts/v21-test-periodicals.sql',import.meta.url),'utf8'));
  for(const [role,id] of [['admin','owner'],['admin','admin'],['user','user'],['display','display']])sql.prepare('INSERT INTO users(email,role,initials) VALUES(?,?,?)').run(id+'@example.test',role,id.slice(0,2).toUpperCase()+id.slice(-1).toUpperCase());
  sql.exec("INSERT INTO test_superadmins(email) VALUES('owner@example.test')");
  const db={prepare(source){let args=[];const stmt=sql.prepare(source);return {bind(...values){args=values;return this},async first(){return stmt.get(...args)||null},async all(){return {results:stmt.all(...args)}},async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}}}},async batch(stmts){sql.exec('BEGIN');try{const results=[];for(const stmt of stmts)results.push(await stmt.run());sql.exec('COMMIT');return results}catch(e){sql.exec('ROLLBACK');throw e}}};
@@ -44,7 +45,7 @@ test('only explicit superadmin can view and update module administration, never 
 });
 test('disabling modules blocks UI, API reads and writes; reenable restores untouched data',async()=>{
  const s=setup();try{
- const c=await config(s);assert.deepEqual(c.modules,{production:true,comments:true,materials:true,purchases:true,messenger:false});
+ const c=await config(s);assert.deepEqual(c.modules,{production:true,comments:true,materials:true,purchases:true,messenger:false,periodicals:false});
  assert.equal((await update(s,{production:false,comments:false,materials:false,purchases:false})).status,200);
  for(const path of ['/preview-21','/classic','/materials','/purchases','/api/v2/jobs','/api/v2/jobs/TEST-001/comments','/api/v2/machines','/api/v2/finishing','/api/v2/materials','/api/v2/purchases','/api/v2/audit']){
   for(const role of ['owner','user','display'])assert.equal((await s.call(path,'GET',undefined,role)).status,403,path);
@@ -101,7 +102,7 @@ test('individual grants default to none, owner inherits global modules and users
   assert.equal((await s.call('/settings/users')).status,200);
   assert.match(await (await s.call('/settings/users')).text(),/Benutzerrechte/);
   assert.equal((await grant(s,'owner',{production:false,comments:false})).status,403);
-  assert.equal((await s.call(usersApi,'PUT',{email:'unknown@example.test',revision:0,modules:{production:true,comments:false,materials:false,purchases:false,messenger:false}})).status,404);
+  assert.equal((await s.call(usersApi,'PUT',{email:'unknown@example.test',revision:0,modules:{production:true,comments:false,materials:false,purchases:false,messenger:false,periodicals:false}})).status,404);
   assert.equal((await s.call('/api/v2/jobs','GET',undefined,'owner')).status,200);
  }finally{s.sql.close()}
 });
@@ -238,5 +239,64 @@ test('account revisions prevent stale writes and account audit is private',async
   assert.equal((await grant(s,'admin',{production:true,comments:true,materials:true,purchases:true})).status,200);
   const events=await (await s.call('/api/v2/audit','GET',undefined,'admin')).json();assert.ok(events.events.every(e=>e.entity_type!=='test-account'&&e.entity_type!=='user-module-grant'));
   const d=await accounts(s);assert.equal(d.history.length,1);assert.equal(d.history[0].after.initials,'USR2');
+ }finally{s.sql.close()}
+});
+
+
+test('Periodika: global and per-user permission gates, fixed dates, issue exceptions and safe writes',async()=>{
+ const s=setup();try{
+  const path='/api/v2/periodicals',range=path+'/timeline?from=2026-12-21&to=2027-01-10';
+  assert.equal((await s.call(path)).status,403);
+  assert.equal((await update(s,{periodicals:true})).status,200);
+  assert.equal((await s.call(path,'GET',undefined,'user')).status,403);
+  const input={name:'Wochenblatt',customer:'Verlag',notes:'',anchorMonday:'2026-12-21',intervalWeeks:1,delivery:{weekday:1,weekOffset:0,time:'10:00'},proof:{weekday:3,weekOffset:0,time:'12:00'},completion:{weekday:5,weekOffset:0,time:'15:00'},holidays:['2026-12-25']};
+  assert.equal((await s.call(path,'POST',input,'owner',{noHeader:true})).status,415);
+  const created=await s.call(path,'POST',input);assert.equal(created.status,201);const {series:initial}=await created.json();
+  const timeline=async()=>{const r=await s.call(range);assert.equal(r.status,200);return (await r.json()).issues};
+  let rows=await timeline();assert.equal(rows.length,3);assert.equal(rows[0].milestones[2].holiday,true);
+  assert.ok(rows.every(i=>i.milestones.every(m=>m.blocksCapacity===false)));
+  const action=(revision,action,extra,role='owner')=>s.call(path,'PUT',{id:initial.id,revision,action,...extra},role);
+  assert.equal((await grant(s,'display',{periodicals:true})).status,200);
+  assert.equal((await grant(s,'user',{periodicals:true})).status,200);
+  assert.equal((await s.call(path,'POST',input,'display')).status,403);
+  assert.equal((await s.call(path,'POST',input,'user')).status,403);
+  assert.equal((await s.call(range,'GET',undefined,'display')).status,200);
+  assert.equal((await action(1,'pause',{paused:true},'user')).status,403);
+  assert.equal((await action(1,'status',{anchor:'2026-12-21',kind:'delivery',done:true},'user')).status,200);
+  assert.equal((await action(1,'pause',{paused:true})).status,409);
+  rows=await timeline();assert.equal(rows[0].milestones[0].done,true);
+  const milestones=rows[0].milestones.map(m=>({kind:m.kind,date:m.date,time:m.time}));milestones[2].date='2026-12-28';
+  assert.equal((await action(2,'issue',{anchor:'2026-12-21',milestones})).status,200);
+  assert.equal((await timeline())[0].milestones[2].date,'2026-12-28');
+  assert.equal((await action(3,'skip',{anchor:'2026-12-28',skipped:true})).status,200);
+  assert.equal((await timeline()).length,2);
+  assert.equal((await action(4,'skip',{anchor:'2026-12-28',skipped:false})).status,200);
+  assert.equal((await action(5,'pause',{paused:true})).status,200);
+  assert.equal((await timeline()).length,0);
+  assert.equal((await action(6,'pause',{paused:false})).status,200);
+  assert.equal((await timeline()).length,3);
+  assert.equal((await action(7,'end',{endBefore:'2027-01-04'})).status,200);
+  assert.equal((await timeline()).length,2);
+  assert.equal((await update(s,{periodicals:false})).status,200);
+  assert.equal((await s.call(range)).status,403);
+  assert.equal((await update(s,{periodicals:true})).status,200);
+  assert.equal((await timeline()).length,2);
+ }finally{s.sql.close()}
+});
+test('Periodika future schedule changes, moved milestones, UI scripts and no alternative planning view',async()=>{
+ const s=setup();try{
+  await update(s,{periodicals:true});const path='/api/v2/periodicals';
+  const data={name:'Monatsblatt',customer:'',notes:'',anchorMonday:'2026-12-21',intervalWeeks:1,delivery:{weekday:1,weekOffset:0,time:'10:00'},proof:{weekday:2,weekOffset:0,time:'10:00'},completion:{weekday:3,weekOffset:0,time:'10:00'},holidays:[]};
+  const {series:a}=await (await s.call(path,'POST',data)).json();
+  assert.equal((await s.call(path,'PUT',{...data,id:a.id,revision:1,action:'edit',scope:'future',anchorMonday:'2026-12-28',intervalWeeks:2,completion:{weekday:5,weekOffset:0,time:'11:00'}})).status,200);
+  const rows=(await (await s.call(path+'/timeline?from=2026-12-21&to=2027-01-15')).json()).issues;
+  assert.deepEqual(rows.map(i=>i.anchor),['2026-12-21','2026-12-28','2027-01-11']);
+  assert.deepEqual(rows.map(i=>i.milestones[2].date),['2026-12-23','2027-01-01','2027-01-15']);
+  for(const p of ['/periodicals','/preview-21']){
+   const r=await s.call(p);assert.equal(r.status,200);const h=await r.text();
+   for(const script of h.matchAll(/<script>([\s\S]*?)<\/script>/g))assert.doesNotThrow(()=>new Function(script[1]));
+   if(p==='/preview-21'){assert.match(h,/showPeriodicals/);assert.match(h,/loadPeriodicalTimeline\(dates\)/);assert.doesNotMatch(h,/>Karten<\/button>/)}
+  }
+  assert.equal((await s.call('/classic')).status,404);
  }finally{s.sql.close()}
 });

@@ -7,9 +7,11 @@ CREATE TABLE IF NOT EXISTS test_user_module_grants (
  materials INTEGER NOT NULL DEFAULT 0 CHECK(materials IN (0,1)),
  purchases INTEGER NOT NULL DEFAULT 0 CHECK(purchases IN (0,1)),
  messenger INTEGER NOT NULL DEFAULT 0 CHECK(messenger IN (0,1)),
+ periodicals INTEGER NOT NULL DEFAULT 0 CHECK(periodicals IN (0,1)),
  revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>=1),
  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  updated_by TEXT NOT NULL,
  CHECK(comments<=production),
  CHECK(purchases<=materials)
 );
+

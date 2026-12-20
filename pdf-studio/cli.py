@@ -12,9 +12,13 @@ def main():
     parser.add_argument("--target-mm", nargs=2, metavar=("WIDTH", "HEIGHT"))
     parser.add_argument("--tolerance-mm", default="0.25")
     parser.add_argument("--profile", choices=("offset", "digital"))
+    parser.add_argument("--profile-settings", help="JSON object with profile overrides")
     args = parser.parse_args()
     try:
-        report = inspect_pdf(args.pdf, args.target_mm, args.tolerance_mm, args.profile)
+        overrides = json.loads(args.profile_settings) if args.profile_settings is not None else None
+        if args.profile_settings is not None and not isinstance(overrides, dict):
+            raise ValueError("profile settings must be an object")
+        report = inspect_pdf(args.pdf, args.target_mm, args.tolerance_mm, args.profile, overrides)
     except (OSError, ValueError, PdfReadError, TypeError, ArithmeticError) as error:
         print(f"PDF inspection failed: {error}", file=sys.stderr)
         return 2

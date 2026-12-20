@@ -3,13 +3,12 @@ from collections import Counter
 from math import hypot, isfinite
 from pypdf.generic import ContentStream, ArrayObject
 
-PROFILES = {
-    'offset': {'label': 'Offsetdruck', 'bleed_mm': 3, 'image_ppi': 300, 'mono_ppi': 600, 'rgb_level': 'warning'},
-    'digital': {'label': 'Digitaldruck', 'bleed_mm': 3, 'image_ppi': 250, 'mono_ppi': 600, 'rgb_level': 'info'},
-}
+from profiles import get_profile
+
 IDENTITY = (1., 0., 0., 1., 0., 0.)
 MAX_OPERATIONS = 200000
 MAX_DEPTH = 20
+MAX_RECORDS = 5000
 RULES = ('geometry', 'bleed_box', 'color', 'fonts', 'image_resolution', 'transparency', 'overprint', 'output_intent', 'pdfx', 'ink_coverage', 'bleed_artwork')
 
 
@@ -85,8 +84,18 @@ class Scanner:
         self.operations = 0
         self.page = None
         self.unique = set()
+        self.objects = []
+        self.truncated = False
+        self.current_id = None
 
     def finding(self, rule, severity, code, message, **data):
+        severity = self.profile["levels"].get(code, severity)
+        if self.current_id is not None:
+            data.setdefault("object_id", self.current_id)
+        if len(self.findings) >= MAX_RECORDS:
+            self.truncated = True
+            self.unknown(rule)
+            return
         key = (self.page,rule,code,message,str(data))
         if key in self.unique: return
         self.unique.add(key)
@@ -94,6 +103,12 @@ class Scanner:
 
     def unknown(self, *rules):
         self.incomplete.update(rules)
+
+    def record(self, kind, **data):
+        if len(self.objects) < MAX_RECORDS:
+            self.objects.append({"id": self.current_id, "page":self.page,"kind":kind, **data})
+        else:
+            self.truncated = True
 
     def color(self, family):
         self.colors[family] += 1
@@ -110,6 +125,7 @@ class Scanner:
         mask = resolve(image.get('/ImageMask', False))
         if bool(getattr(mask, 'value', mask)):
             mono = True
+            family = 'ImageMask'
         else:
             family = color_family(image.get('/ColorSpace'),resources)
             mono = int(image.get('/BitsPerComponent', 0)) == 1 and family == 'DeviceGray'
@@ -125,21 +141,26 @@ class Scanner:
             dpi = (w*72/x,h*72/y)
             if not all(isfinite(v) for v in dpi): raise ValueError()
             limit = self.profile['mono_ppi' if mono else 'image_ppi']
-            item = {'page':self.page,'name':name,'pixels':[w,h],'ppi':[round(v,1) for v in dpi],'minimum_ppi':limit,'monochrome':mono}
-            self.images.append(item)
+            a,b,c,d,e,f=ctm
+            corners=[[e,f],[a+e,b+f],[a+c+e,b+d+f],[c+e,d+f]]
+            item = {'page':self.page,'name':name,'pixels':[w,h],'ppi':[round(v,1) for v in dpi],'minimum_ppi':limit,'monochrome':mono,'family':family,'corners_pdf':corners,'object_id':self.current_id}
+            if len(self.images) < MAX_RECORDS: self.images.append(item)
+            else: self.truncated=True; self.unknown('image_resolution')
+            self.record('image', **{k:v for k,v in item.items() if k not in ('page','object_id')})
             if min(dpi)<limit:
                 self.finding('image_resolution','warning','LOW_IMAGE_RESOLUTION',f'Bildauflösung unter {limit} ppi.',**{k:v for k,v in item.items() if k != 'page'})
         except (KeyError,ValueError,TypeError,OverflowError):
             self.unknown('image_resolution')
 
-    def scan(self, stream, resources, ctm, unit, depth=0, active=frozenset(), state=None):
+    def scan(self, stream, resources, ctm, unit, depth=0, active=frozenset(), state=None, path="root"):
         if stream is None: return
         if depth>MAX_DEPTH or id(stream) in active:
             self.unknown('color','fonts','image_resolution','transparency','overprint'); return
         active=active|{id(stream)}
         state = dict(state or {'fill':'DeviceGray','stroke':'DeviceGray','font':None,'textmode':0,'OP':False,'op':False})
         stack=[]
-        for operands, operator in ContentStream(stream,self.reader).operations:
+        for index, (operands, operator) in enumerate(ContentStream(stream,self.reader).operations):
+            self.current_id = f"p{self.page}/{path}/{index}"
             self.operations += 1
             if self.operations>MAX_OPERATIONS:
                 raise ValueError('operation budget exceeded')
@@ -155,21 +176,26 @@ class Scanner:
             elif operator in (b'scn',b'SCN') and state['fill' if operator==b'scn' else 'stroke']=='Pattern':
                 self.unknown('color','fonts','image_resolution','transparency','overprint')
             elif operator in (b'f',b'F',b'f*',b'B',b'B*',b'b',b'b*'):
+                families=[state['fill']]
                 self.color(state['fill'])
-                if operator in (b'B',b'B*',b'b',b'b*'): self.color(state['stroke'])
-            elif operator in (b'S',b's'): self.color(state['stroke'])
+                if operator in (b'B',b'B*',b'b',b'b*'): self.color(state['stroke']);families.append(state['stroke'])
+                self.record('vector',families=families,operator=operator.decode())
+            elif operator in (b'S',b's'): self.color(state['stroke']);self.record('vector',families=[state['stroke']],operator=operator.decode())
             elif operator==b'Tf': state['font']=(str(operands[0]),resource(resources,'/Font',operands[0]))
             elif operator==b'Tr': state['textmode']=int(operands[0])
             elif operator in (b'Tj',b'TJ',b"'",b'"'):
                 font=state['font']; mode=state['textmode']
+                base,status=None,'unknown'
                 if not font: self.unknown('fonts')
                 else:
                     name,obj=font; base=str(obj.get('/BaseFont',name)) if obj else name; status=font_embedding(obj)
-                    self.fonts[(self.page,base,status)]={'page':self.page,'name':base,'embedding':status}
+                    if len(self.fonts)<MAX_RECORDS: self.fonts[(self.page,base,status)]={'page':self.page,'name':base,'embedding':status}
+                    else: self.truncated=True;self.unknown('fonts')
                     if status=='not_embedded': self.finding('fonts','error','FONT_NOT_EMBEDDED','Verwendete Schrift nicht eingebettet.',font=base)
                     elif status!='embedded': self.unknown('fonts')
                 if mode in (0,2,4,6): self.color(state['fill'])
                 if mode in (1,2,5,6): self.color(state['stroke'])
+                self.record('text',font=base,embedding=status,text_mode=mode,families=[state[k] for k, modes in [('fill',(0,2,4,6)),('stroke',(1,2,5,6))] if mode in modes])
             elif operator==b'gs':
                 gs=resource(resources,'/ExtGState',operands[0])
                 if gs is None: self.unknown('transparency','overprint','fonts'); continue
@@ -189,18 +215,17 @@ class Scanner:
                     group=resolve(obj.get('/Group',{}))
                     if str(group.get('/S'))=='/Transparency': self.finding('transparency','info','TRANSPARENCY_GROUP','Transparenzgruppe vorhanden.')
                     form_resources=resolve(obj.get('/Resources',resources)); form_matrix=matrix(obj.get('/Matrix',IDENTITY))
-                    self.scan(obj,form_resources,compose(ctm,form_matrix),unit,depth+1,active,state)
+                    self.scan(obj,form_resources,compose(ctm,form_matrix),unit,depth+1,active,state,f"{path}/{index}")
                 else: self.unknown('color','fonts','image_resolution','transparency','overprint')
             elif operator==b'INLINE IMAGE': self.unknown('color','image_resolution','transparency')
             elif operator==b'sh': self.unknown('color','transparency')
         if stack: raise ValueError('unbalanced graphics stack')
 
 
-def run_preflight(reader, pages, profile_name):
-    if profile_name not in PROFILES: raise ValueError('unknown preflight profile')
-    profile=PROFILES[profile_name]; scanner=Scanner(reader,profile)
+def run_preflight(reader, pages, profile_name, overrides=None):
+    profile=get_profile(profile_name, overrides); scanner=Scanner(reader,profile)
     for page, geometry in zip(reader.pages,pages):
-        scanner.page=geometry['page']
+        scanner.page=geometry['page'];scanner.current_id=None
         for issue in geometry['issues']:
             scanner.finding('bleed_box' if issue=='BLEEDBOX_MISSING' else 'geometry','warning' if issue=='BLEEDBOX_MISSING' else 'error',issue,'Seitenrahmen oder Zielformat prüfen.')
         if 'boxes' in geometry and geometry['boxes']['BleedBox']['source']=='defined' and geometry['boxes']['TrimBox']['source']=='defined':
@@ -215,9 +240,10 @@ def run_preflight(reader, pages, profile_name):
             if str(group.get('/S'))=='/Transparency': scanner.finding('transparency','info','TRANSPARENCY_GROUP','Transparenzgruppe auf Seite vorhanden.')
             scanner.scan(page.get_contents(),resolve(page.get('/Resources',{})),IDENTITY,unit)
         except Exception:
+            scanner.current_id=None
             scanner.unknown('color','fonts','image_resolution','transparency','overprint')
             scanner.finding('color','warning','CONTENT_SCAN_INCOMPLETE','Seiteninhalte konnten nicht vollständig analysiert werden.')
-    scanner.page=None
+    scanner.page=None;scanner.current_id=None
     root=reader.root_object; intents=[]
     for intent in resolve(root.get('/OutputIntents',[])):
         obj=resolve(intent); intents.append({'identifier':str(obj.get('/OutputConditionIdentifier','')),'subtype':str(obj.get('/S','')),'icc_present':obj.get('/DestOutputProfile') is not None})
@@ -230,4 +256,4 @@ def run_preflight(reader, pages, profile_name):
         applicable=[f for f in scanner.findings if f['rule']==rule]
         problems=[f for f in applicable if f['severity'] in ('error','warning')]
         checks[rule]={'coverage':'not_checked' if rule in not_checked else 'partial' if rule in scanner.incomplete or rule in ('color','fonts','image_resolution','transparency','overprint','output_intent') else 'checked', 'errors':sum(f['severity']=='error' for f in problems),'warnings':sum(f['severity']=='warning' for f in problems)}
-    return {'profile':profile_name,'settings':profile,'checks':checks,'findings':scanner.findings,'colors':dict(scanner.colors),'fonts':list(scanner.fonts.values()),'images':scanner.images,'output_intents':intents,'pdfx_declared':declaration,'production_approved':False}
+    return {'profile':profile_name,'settings':profile,'checks':checks,'findings':scanner.findings,'colors':dict(scanner.colors),'fonts':list(scanner.fonts.values()),'images':scanner.images,'output_intents':intents,'pdfx_declared':declaration,'production_approved':False,'objects':scanner.objects,'report_truncated':scanner.truncated}

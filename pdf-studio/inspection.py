@@ -1,6 +1,8 @@
 """Read-only page geometry inspection. No PDF/X conformance claims or PDF edits."""
 from decimal import Decimal as D
 from pathlib import Path
+from hashlib import sha256
+from correction_plan import make_plan
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 from geometry import pt_to_mm, plan_trim
@@ -116,7 +118,9 @@ def inspect_page(page, number, target_mm=None, tolerance_mm="0.25"):
     return output
 
 
-def inspect_pdf(path, target_mm=None, tolerance_mm="0.25", profile=None):
+def inspect_pdf(path, target_mm=None, tolerance_mm="0.25", profile=None, profile_settings=None):
+    if profile is None and profile_settings is not None:
+        raise ValueError("profile settings require a profile")
     path = Path(path)
     if not path.is_file() or path.stat().st_size > MAX_BYTES:
         raise ValueError("PDF missing or exceeds size limit")
@@ -127,6 +131,10 @@ def inspect_pdf(path, target_mm=None, tolerance_mm="0.25", profile=None):
     if decimal(tolerance_mm) < 0:
         raise ValueError("Tolerance must be non-negative")
     with path.open("rb") as stream:
+        source_hash = sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            source_hash.update(chunk)
+        stream.seek(0)
         reader = PdfReader(stream, strict=True)
         if reader.is_encrypted:
             raise ValueError("Encrypted PDFs are not supported")
@@ -142,9 +150,11 @@ def inspect_pdf(path, target_mm=None, tolerance_mm="0.25", profile=None):
                               "detail": str(exc), "trim_plan": None})
         report = {"schema_version": 1, "pdf_version": reader.pdf_header,
                   "page_count": count, "pages": pages,
-                  "scope": "geometry_only", "production_approved": False}
+                  "scope": "geometry_only", "production_approved": False,
+                  "source_sha256": source_hash.hexdigest(), "tolerance_mm": str(decimal(tolerance_mm)),
+                  "correction_plan": make_plan(pages, source_hash.hexdigest())}
         if profile is not None:
             from preflight import run_preflight
-            report["preflight"] = run_preflight(reader, pages, profile)
+            report["preflight"] = run_preflight(reader, pages, profile, profile_settings)
             report["scope"] = "partial_preflight"
         return report

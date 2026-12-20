@@ -90,3 +90,30 @@ Glyphen, ICC-Profile, tatsächliche Überdruckwirkung und Transparenzverrechnung
 werden nicht validiert. PDF/X-Konformität, Gesamtfarbauftrag und echter
 Bildbeschnitt sind ausdrücklich `not_checked`. Prüfresultate enthalten getrennte
 Coverage- und Fehler-/Warnungsfelder. Keine Dateiänderung.
+
+## Konfigurierbare Prüfprofile, Objektliste und Korrekturplanung
+
+Die Grenzwerte für Bildauflösung (Farbe/1-Bit), Box-Beschnitt, Formattoleranz und
+Befundstufen der unterstützten Regeln lassen sich anpassen. Im Viewer werden
+Profil-Einstellungen bei ausdrücklichem Speichern pro Profil lokal im Browser
+gesichert (keine PDFs oder Prüfergebnisse im Local Storage). Die CLI akzeptiert:
+
+    python cli.py beispiel.pdf --profile offset --profile-settings '{"image_ppi": 280, "bleed_mm": 2, "levels": {"LOW_IMAGE_RESOLUTION": "error"}}' --tolerance-mm 0.25 --target-mm 210 297
+
+Regelstufen sind `info`, `warning`, `error`; zwingende Analyse-/Geometriehinweise
+sind nicht frei abschaltbar. Objektmeldungen bleiben Teilprüfungen, unabhängig
+von ihrer Einstufung. Jede erkannte Bildplatzierung, Text- und Vektor-Maloperation
+bekommt eine positionsbezogene ID aus Seite, Form-Aufruf und Operatorindex.
+Bildplatzierungen enthalten die vier Eckkoordinaten, die tatsächlichen
+PPI-Werte und den Bildfarbraum; Auswahl im Viewer markiert den umschließenden
+Rahmen der Platzierung (nicht den effektiven, ggf. geclippten Bildinhalt).
+Text- und Vektoreinträge haben noch keine räumlichen Markierungen. IDs gelten
+nur für die analysierte Dateirevision, nicht für nachträglich veränderte Dateien.
+Der Bericht begrenzt Listen auf jeweils 5000 Datensätze und markiert Kürzungen.
+
+Die Korrekturplanung erstellt ausschließlich Vorschläge zur TrimBox-Normalisierung
+innerhalb der Toleranz, bei vorhandener, plausibler Box-Geometrie. Der Plan enthält
+SHA-256 der Eingabe, alte/neue Koordinaten, Zielmaß, Seitenzahl sowie eine zwingende
+Anforderung an Inhaltsprüfung und explizite Freigabe. **Es wird noch keine PDF
+geschrieben oder geändert.** Ein späterer Ausführungsdienst muss den Hash und alle
+Vorbedingungen erneut prüfen und die Korrektur auf einer Kopie durchführen.

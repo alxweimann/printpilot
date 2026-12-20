@@ -93,6 +93,33 @@ class PreflightTests(unittest.TestCase):
         self.assertIn('Separation:/TestSpot',result['colors'])
         self.assertIn('SPOT_COLOR',{f['code'] for f in result['findings']})
 
+    def test_custom_levels_and_thresholds(self):
+        self.fixture()
+        report=inspect_pdf(self.path,profile='offset',profile_settings={'image_ppi':40,'rgb_level':'error','levels':{'FONT_NOT_EMBEDDED':'warning'}})['preflight']
+        by_code={f['code']:f for f in report['findings']}
+        self.assertNotIn('LOW_IMAGE_RESOLUTION',by_code)
+        self.assertEqual(by_code['RGB_COLOR']['severity'],'error')
+        self.assertEqual(by_code['FONT_NOT_EMBEDDED']['severity'],'warning')
+        self.assertEqual(self.run_profile()['settings']['image_ppi'],300)
+
+    def test_object_ids_link_to_image_and_font_findings(self):
+        self.fixture(nested=True);result=self.run_profile()
+        objects={o['id']:o for o in result['objects']}
+        self.assertEqual(len(objects),len(result['objects']))
+        by_code={f['code']:f for f in result['findings']}
+        image=objects[by_code['LOW_IMAGE_RESOLUTION']['object_id']]
+        self.assertEqual(image['kind'],'image')
+        self.assertEqual(image['corners_pdf'],[[0,0],[288,0],[288,144],[0,144]])
+        self.assertEqual(objects[by_code['FONT_NOT_EMBEDDED']['object_id']]['kind'],'text')
+        self.assertEqual([o['id'] for o in result['objects']],[o['id'] for o in self.run_profile()['objects']])
+
+    def test_invalid_profiles(self):
+        self.fixture()
+        for overrides in ({'image_ppi':True},{'image_ppi':float('nan')},{'image_ppi':10**400},{'bleed_mm':-1},{'levels':{'CONTENT_SCAN_INCOMPLETE':'info'}},{'levels':{'LOW_IMAGE_RESOLUTION':'off'}},{'unknown':1}):
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(ValueError): inspect_pdf(self.path,profile='offset',profile_settings=overrides)
+        with self.assertRaises(ValueError): inspect_pdf(self.path,profile_settings={'image_ppi':100})
+
     def test_unknown_profile(self):
         self.fixture()
         with self.assertRaises(ValueError): self.run_profile('unknown')

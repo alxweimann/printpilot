@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from decimal import Decimal, InvalidOperation
+from profiles import get_profile
 
 ROOT = Path(__file__).resolve().parent
 MAX_BYTES = 100 * 1024 * 1024
@@ -21,12 +22,15 @@ class WorkError(Exception):
     pass
 
 
-def run_inspection(path, target=None, profile=None):
+def run_inspection(path, target=None, profile=None, settings=None, tolerance="0.25"):
     command = [sys.executable, str(ROOT / 'cli.py'), str(path)]
     if target:
         command.extend(['--target-mm', *target])
+    command.extend(["--tolerance-mm", tolerance])
     if profile:
         command.extend(["--profile", profile])
+    if settings is not None:
+        command.extend(["--profile-settings", json.dumps(settings, allow_nan=False)])
     result = subprocess.run(command, capture_output=True, timeout=30)
     if result.returncode not in (0, 1):
         raise WorkError('PDF konnte nicht gelesen werden.')
@@ -110,13 +114,22 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 < size <= MAX_BYTES:
             return self.error(413, 'PDF darf maximal 100 MiB groß sein.')
         try:
-            params = parse_qs(parsed.query, max_num_fields=4, strict_parsing=True)
+            params = parse_qs(parsed.query, max_num_fields=6, strict_parsing=True)
             if any(len(values) != 1 for values in params.values()):
                 raise ValueError()
             if parsed.path == '/api/inspect':
                 profile = params.pop('profile', [None])[0]
                 if profile not in (None, 'offset', 'digital'):
                     raise ValueError()
+                raw_settings = params.pop('settings', [None])[0]
+                settings = None
+                if raw_settings is not None:
+                    if profile is None or len(raw_settings)>4096: raise ValueError()
+                    settings = json.loads(raw_settings)
+                    if not isinstance(settings,dict): raise ValueError()
+                    get_profile(profile,settings)
+                tolerance = params.pop('tolerance', ['0.25'])[0]
+                if not Decimal('0') <= Decimal(tolerance) <= Decimal('10'): raise ValueError()
                 if set(params) not in (set(), {'width', 'height'}):
                     raise ValueError()
                 target = [params[k][0] for k in ('width', 'height')] if params else None
@@ -128,6 +141,8 @@ class Handler(BaseHTTPRequestHandler):
                 page = int(params['page'][0])
                 target = None
                 profile = None
+                settings = None
+                tolerance = "0.25"
         except (ValueError, InvalidOperation):
             return self.error(400, 'Ungültige Prüfparameter.')
         if not SLOTS.acquire(blocking=False):
@@ -144,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
                             raise WorkError('Unvollständige PDF-Datei.')
                         out.write(chunk)
                         remaining -= len(chunk)
-                report = run_inspection(path, target, profile)
+                report = run_inspection(path, target, profile, settings, tolerance)
                 if parsed.path == '/api/inspect':
                     self.respond(200, json.dumps(report).encode(), 'application/json; charset=utf-8')
                 else:

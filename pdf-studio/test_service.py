@@ -3,6 +3,7 @@ import json
 import shutil
 import tempfile
 import threading
+from urllib.parse import urlencode
 import unittest
 from pathlib import Path
 from pypdf import PdfWriter
@@ -73,6 +74,14 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(report['preflight']['profile'], 'offset')
         self.assertEqual(report['preflight']['checks']['ink_coverage']['coverage'], 'not_checked')
         self.assertEqual(self.post('/api/inspect?profile=unknown')[0], 400)
+
+    def test_profile_settings_endpoint(self):
+        params=urlencode({'profile':'digital','settings':json.dumps({'image_ppi':150,'rgb_level':'error'}),'tolerance':'0.5'})
+        status,body,_=self.post('/api/inspect?'+params)
+        self.assertEqual(status,200)
+        report=json.loads(body);self.assertEqual(report['preflight']['settings']['image_ppi'],150);self.assertEqual(report['tolerance_mm'],'0.5')
+        for query in ('profile=offset&settings=null','settings=%7B%7D','profile=offset&settings=%7B%22image_ppi%22%3A0%7D','tolerance=-1'):
+            self.assertEqual(self.post('/api/inspect?'+query)[0],400)
 
     def test_invalid_page(self):
         self.assertEqual(self.post('/api/preview?page=3')[0], 422)

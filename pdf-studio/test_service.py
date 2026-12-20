@@ -17,7 +17,8 @@ from service import make_server
 class ServiceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = make_server(0)
+        cls.icc_temp=tempfile.TemporaryDirectory()
+        cls.server = make_server(0,icc_root=cls.icc_temp.name)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         with tempfile.TemporaryDirectory() as root:
@@ -35,6 +36,7 @@ class ServiceTests(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join()
+        cls.icc_temp.cleanup()
 
     def request(self, method, path, body=None, headers=None):
         client = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=40)
@@ -49,7 +51,7 @@ class ServiceTests(unittest.TestCase):
         return self.request('POST', path, self.pdf if body is None else body, {'Content-Type':'application/pdf'})
 
     def test_assets(self):
-        for path in ('/', '/app.js', '/style.css', '/overlay.mjs'):
+        for path in ('/', '/app.js', '/style.css', '/overlay.mjs', '/color_ui.mjs'):
             status, body, headers = self.request('GET', path)
             self.assertEqual(status, 200)
             self.assertTrue(body)
@@ -100,6 +102,18 @@ class ServiceTests(unittest.TestCase):
             audit=json.loads(z.read('correction-report.json'));pdf=z.read('corrected.pdf')
             self.assertEqual(audit['output_sha256'],hashlib.sha256(pdf).hexdigest());self.assertEqual(audit['source_sha256'],source)
             self.assertEqual(audit['after']['pages'][0]['rotation'],90);self.assertFalse(audit['production_approved'])
+
+    def test_icc_import_and_convert(self):
+        from test_color_engine import AVAILABLE,RGB,CMYK
+        if not AVAILABLE:self.skipTest('ICC test profiles unavailable')
+        for path in (RGB,CMYK):
+            status,body,_=self.request('POST','/api/icc/import',path.read_bytes(),{'Content-Type':'application/octet-stream'});self.assertEqual(status,200,body)
+        status,body,_=self.request('GET','/api/icc');self.assertEqual(status,200)
+        profiles=json.loads(body);self.assertEqual(len(profiles),2)
+        src=next(p['sha256'] for p in profiles if p['color_space']=='RGB ');dst=next(p['sha256'] for p in profiles if p['color_space']=='CMYK')
+        request={'source':src,'destination':dst,'values':[0,0,0]}
+        status,body,_=self.request('POST','/api/color/convert',json.dumps(request).encode(),{'Content-Type':'application/json'});self.assertEqual(status,200,body);self.assertEqual(json.loads(body)['output_cmyk_percent'],[0,0,0,100])
+        self.assertEqual(self.request('POST','/api/icc/import',b'bad',{'Content-Type':'application/octet-stream'})[0],422)
 
     def test_invalid_page(self):
         self.assertEqual(self.post('/api/preview?page=3')[0], 422)

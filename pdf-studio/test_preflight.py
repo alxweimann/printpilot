@@ -120,6 +120,14 @@ class PreflightTests(unittest.TestCase):
                 with self.assertRaises(ValueError): inspect_pdf(self.path,profile='offset',profile_settings=overrides)
         with self.assertRaises(ValueError): inspect_pdf(self.path,profile_settings={'image_ppi':100})
 
+    def test_nominal_tac_only_on_painted_cmyk(self):
+        writer=PdfWriter();page=writer.add_blank_page(200,200)
+        page[N('/Contents')]=writer._add_object(stream(b'1 1 1 1 k q 0.1 0.2 0.3 0.4 k 0 0 50 50 re f Q 0 0 60 60 re f 1 1 1 1 K'))
+        writer.write(self.path);result=inspect_pdf(self.path,profile='offset',profile_settings={'tac_limit':300})['preflight']
+        self.assertEqual([x['nominal_tac_percent'] for x in result['nominal_cmyk_samples']],[100,400])
+        findings=[x for x in result['findings'] if x['code']=='NOMINAL_TAC_HIGH'];self.assertEqual(len(findings),1);self.assertEqual(findings[0]['nominal_tac_percent'],400)
+        self.assertEqual(result['checks']['ink_coverage']['coverage'],'not_checked')
+
     def test_unknown_profile(self):
         self.fixture()
         with self.assertRaises(ValueError): self.run_profile('unknown')

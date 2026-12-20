@@ -10,7 +10,7 @@ LEVELS = ('info', 'warning', 'error')
 DEFAULT_LEVELS = {'LOW_IMAGE_RESOLUTION':'warning', 'FONT_NOT_EMBEDDED':'error',
                   'BLEED_BOX_TOO_SMALL':'warning', 'BLEEDBOX_MISSING':'warning',
                   'ICC_OUTPUT_INTENT_MISSING':'warning', 'SPOT_COLOR':'info',
-                  'OVERPRINT_ENABLED':'info', 'GRAPHICS_TRANSPARENCY':'info',
+                  'OVERPRINT_ENABLED':'info', 'NOMINAL_TAC_HIGH':'warning', 'GRAPHICS_TRANSPARENCY':'info',
                   'TRANSPARENCY_GROUP':'info', 'IMAGE_MASK':'info'}
 LIMITS = {'bleed_mm':(0,100), 'image_ppi':(1,10000), 'mono_ppi':(1,10000)}
 
@@ -22,7 +22,7 @@ def get_profile(name, overrides=None):
         raise ValueError('profile settings must be an object')
     profile = deepcopy(DEFAULTS[name]); profile['levels'] = dict(DEFAULT_LEVELS)
     overrides = overrides or {}
-    if set(overrides) - (set(LIMITS) | {'rgb_level', 'levels'}):
+    if set(overrides) - (set(LIMITS) | {'rgb_level', 'levels', 'tac_limit'}):
         raise ValueError('unknown profile setting')
     for key, (low, high) in LIMITS.items():
         if key in overrides:
@@ -30,6 +30,12 @@ def get_profile(name, overrides=None):
             if isinstance(value, bool) or not isinstance(value, (int,float)) or not low <= value <= high or not isfinite(value):
                 raise ValueError(f'invalid {key}')
             profile[key] = value
+    profile['tac_limit']=None
+    if 'tac_limit' in overrides:
+        value=overrides['tac_limit']
+        if value is not None and (isinstance(value,bool) or not isinstance(value,(int,float)) or not 0<=value<=400 or not isfinite(value)):
+            raise ValueError('invalid tac_limit')
+        profile['tac_limit']=value
     if 'rgb_level' in overrides:
         if overrides['rgb_level'] not in LEVELS:
             raise ValueError('invalid rgb_level')

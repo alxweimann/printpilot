@@ -9,7 +9,7 @@ IDENTITY = (1., 0., 0., 1., 0., 0.)
 MAX_OPERATIONS = 200000
 MAX_DEPTH = 20
 MAX_RECORDS = 5000
-RULES = ('geometry', 'bleed_box', 'color', 'fonts', 'image_resolution', 'transparency', 'overprint', 'output_intent', 'pdfx', 'ink_coverage', 'bleed_artwork')
+RULES = ('geometry', 'bleed_box', 'color', 'fonts', 'image_resolution', 'transparency', 'overprint', 'output_intent', 'nominal_tac', 'pdfx', 'ink_coverage', 'bleed_artwork')
 
 
 def resolve(value):
@@ -87,6 +87,7 @@ class Scanner:
         self.objects = []
         self.truncated = False
         self.current_id = None
+        self.nominal_cmyk = []
 
     def finding(self, rule, severity, code, message, **data):
         severity = self.profile["levels"].get(code, severity)
@@ -120,6 +121,20 @@ class Scanner:
             self.finding('color', 'info', 'ICC_3_COMPONENT', 'ICC-Farbraum mit drei Komponenten erkannt; Profiltyp und Konvertierung noch nicht validiert.', family=family)
         elif family.startswith(('Separation:', 'DeviceN:')):
             self.finding('color','info','SPOT_COLOR','Sonderfarbraum erkannt; Zuordnung prüfen.',family=family)
+
+    def paint(self, state, channel):
+        family=state[channel];self.color(family)
+        values=state.get(channel+'_values')
+        if family!='DeviceCMYK' or values is None:return
+        if len(values)!=4 or not all(isfinite(x) and 0<=x<=1 for x in values):
+            self.unknown('nominal_tac');return
+        cmyk=[round(x*100,5) for x in values];tac=round(sum(cmyk),5)
+        sample={'page':self.page,'object_id':self.current_id,'role':channel,'cmyk_percent':cmyk,'nominal_tac_percent':tac}
+        if len(self.nominal_cmyk)<MAX_RECORDS:self.nominal_cmyk.append(sample)
+        else:self.truncated=True;self.unknown('nominal_tac')
+        limit=self.profile.get('tac_limit')
+        if limit is not None and tac>limit:
+            self.finding('nominal_tac','warning','NOMINAL_TAC_HIGH',f'Nominaler CMYK-Objektfarbauftrag über {limit} %. Kein Nachweis für Gesamtfarbauftrag der gerippten Seite.',**{k:v for k,v in sample.items() if k!='page'})
 
     def scan_image(self, image, ctm, unit, resources, name):
         mask = resolve(image.get('/ImageMask', False))
@@ -170,17 +185,22 @@ class Scanner:
                 ctm,state=stack.pop()
             elif operator==b'cm': ctm=compose(ctm,matrix(operands))
             elif operator in (b'g',b'G',b'rg',b'RG',b'k',b'K'):
-                state['fill' if operator.islower() else 'stroke']={b'g':'DeviceGray',b'rg':'DeviceRGB',b'k':'DeviceCMYK'}[operator.lower()]
+                channel='fill' if operator.islower() else 'stroke'
+                state[channel]={b'g':'DeviceGray',b'rg':'DeviceRGB',b'k':'DeviceCMYK'}[operator.lower()]
+                state[channel+'_values']=tuple(float(v) for v in operands) if operator.lower()==b'k' else None
             elif operator in (b'cs',b'CS'):
-                state['fill' if operator==b'cs' else 'stroke']=color_family(operands[0],resources)
-            elif operator in (b'scn',b'SCN') and state['fill' if operator==b'scn' else 'stroke']=='Pattern':
-                self.unknown('color','fonts','image_resolution','transparency','overprint')
+                channel='fill' if operator==b'cs' else 'stroke'
+                state[channel]=color_family(operands[0],resources);state[channel+'_values']=None
+            elif operator in (b'sc',b'SC',b'scn',b'SCN'):
+                channel='fill' if operator.islower() else 'stroke'
+                if state[channel]=='DeviceCMYK':state[channel+'_values']=tuple(float(v) for v in operands)
+                elif state[channel]=='Pattern':self.unknown('color','fonts','image_resolution','transparency','overprint')
             elif operator in (b'f',b'F',b'f*',b'B',b'B*',b'b',b'b*'):
                 families=[state['fill']]
-                self.color(state['fill'])
-                if operator in (b'B',b'B*',b'b',b'b*'): self.color(state['stroke']);families.append(state['stroke'])
+                self.paint(state,'fill')
+                if operator in (b'B',b'B*',b'b',b'b*'): self.paint(state,'stroke');families.append(state['stroke'])
                 self.record('vector',families=families,operator=operator.decode())
-            elif operator in (b'S',b's'): self.color(state['stroke']);self.record('vector',families=[state['stroke']],operator=operator.decode())
+            elif operator in (b'S',b's'): self.paint(state,'stroke');self.record('vector',families=[state['stroke']],operator=operator.decode())
             elif operator==b'Tf': state['font']=(str(operands[0]),resource(resources,'/Font',operands[0]))
             elif operator==b'Tr': state['textmode']=int(operands[0])
             elif operator in (b'Tj',b'TJ',b"'",b'"'):
@@ -193,8 +213,8 @@ class Scanner:
                     else: self.truncated=True;self.unknown('fonts')
                     if status=='not_embedded': self.finding('fonts','error','FONT_NOT_EMBEDDED','Verwendete Schrift nicht eingebettet.',font=base)
                     elif status!='embedded': self.unknown('fonts')
-                if mode in (0,2,4,6): self.color(state['fill'])
-                if mode in (1,2,5,6): self.color(state['stroke'])
+                if mode in (0,2,4,6): self.paint(state,'fill')
+                if mode in (1,2,5,6): self.paint(state,'stroke')
                 self.record('text',font=base,embedding=status,text_mode=mode,families=[state[k] for k, modes in [('fill',(0,2,4,6)),('stroke',(1,2,5,6))] if mode in modes])
             elif operator==b'gs':
                 gs=resource(resources,'/ExtGState',operands[0])
@@ -246,7 +266,15 @@ def run_preflight(reader, pages, profile_name, overrides=None):
     scanner.page=None;scanner.current_id=None
     root=reader.root_object; intents=[]
     for intent in resolve(root.get('/OutputIntents',[])):
-        obj=resolve(intent); intents.append({'identifier':str(obj.get('/OutputConditionIdentifier','')),'subtype':str(obj.get('/S','')),'icc_present':obj.get('/DestOutputProfile') is not None})
+        obj=resolve(intent);entry={'identifier':str(obj.get('/OutputConditionIdentifier','')),'subtype':str(obj.get('/S','')),'icc_present':obj.get('/DestOutputProfile') is not None,'icc_status':'not_present'}
+        if entry['icc_present']:
+            try:
+                from color_engine import describe
+                info=describe(resolve(obj['/DestOutputProfile']).get_data())
+                entry['icc_status']='parsed';entry['icc']={k:info[k] for k in ('sha256','description','icc_version','color_space','device_class')}
+            except (OSError,ValueError,TypeError,AttributeError):
+                entry['icc_status']='unverified';scanner.finding('output_intent','warning','ICC_OUTPUT_INTENT_UNVERIFIED','ICC-Output-Intent konnte nicht erfolgreich analysiert werden.')
+        intents.append(entry)
     if not intents or not any(i['icc_present'] for i in intents): scanner.finding('output_intent','warning','ICC_OUTPUT_INTENT_MISSING','Kein Output Intent mit eingebettetem ICC-Profil gefunden.')
     metadata=reader.metadata or {}; declaration=str(metadata.get('/GTS_PDFXVersion',''))
     scanner.finding('pdfx','info','PDFX_NOT_VERIFIED','PDF/X-Konformität nicht validiert; vorhandene Deklaration ist kein Nachweis.',declaration=declaration)
@@ -255,5 +283,5 @@ def run_preflight(reader, pages, profile_name, overrides=None):
     for rule in RULES:
         applicable=[f for f in scanner.findings if f['rule']==rule]
         problems=[f for f in applicable if f['severity'] in ('error','warning')]
-        checks[rule]={'coverage':'not_checked' if rule in not_checked else 'partial' if rule in scanner.incomplete or rule in ('color','fonts','image_resolution','transparency','overprint','output_intent') else 'checked', 'errors':sum(f['severity']=='error' for f in problems),'warnings':sum(f['severity']=='warning' for f in problems)}
-    return {'profile':profile_name,'settings':profile,'checks':checks,'findings':scanner.findings,'colors':dict(scanner.colors),'fonts':list(scanner.fonts.values()),'images':scanner.images,'output_intents':intents,'pdfx_declared':declaration,'production_approved':False,'objects':scanner.objects,'report_truncated':scanner.truncated}
+        checks[rule]={'coverage':'not_checked' if rule in not_checked else 'partial' if rule in scanner.incomplete or rule in ('color','fonts','image_resolution','transparency','overprint','output_intent','nominal_tac') else 'checked', 'errors':sum(f['severity']=='error' for f in problems),'warnings':sum(f['severity']=='warning' for f in problems)}
+    return {'profile':profile_name,'settings':profile,'checks':checks,'findings':scanner.findings,'colors':dict(scanner.colors),'fonts':list(scanner.fonts.values()),'images':scanner.images,'output_intents':intents,'pdfx_declared':declaration,'production_approved':False,'objects':scanner.objects,'nominal_cmyk_samples':scanner.nominal_cmyk,'report_truncated':scanner.truncated}

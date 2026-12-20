@@ -7,3 +7,5 @@ details{margin:0 0 16px}summary{cursor:pointer;color:var(--accent);font-size:13p
 #blankOptions[hidden],#rotationOptions[hidden],.approval[hidden]{display:none}#editSummary{margin-top:12px}.approval{display:flex;align-items:flex-start;gap:8px;margin-top:12px;line-height:1.4;color:var(--fg)}.approval input{margin:2px 0 0;accent-color:var(--accent)}#editOperation{margin-top:5px;margin-bottom:8px}
 
 #editSummary{max-height:300px;overflow:auto}
+
+#iccDetails label{margin:8px 0}#iccDetails select,#iccDetails input[type=number]{display:block;width:100%;margin-top:5px}.icc-upload{display:block;color:var(--fg);cursor:pointer} .icc-upload input{position:absolute;width:1px;height:1px;opacity:0}.color-channels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.color-channel{border-left:3px solid var(--ink);padding-left:6px}.inkline{display:flex;justify-content:space-between;font-size:12px;padding:4px 0}.inkbar{height:5px;border-radius:3px;background:#393d47;overflow:hidden}.inkbar>span{display:block;height:100%;background:var(--ink)}

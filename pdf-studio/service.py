@@ -1,6 +1,7 @@
 """Local development PDF service. Not a network-facing production service."""
 import argparse
 import hashlib
+import os
 import zipfile
 import json
 import shutil
@@ -14,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from decimal import Decimal, InvalidOperation
 from profiles import get_profile
+from color_engine import MAX_ICC_BYTES
 
 ROOT = Path(__file__).resolve().parent
 MAX_BYTES = 100 * 1024 * 1024
@@ -94,6 +96,14 @@ def run_edit(path,directory,plan,profile,settings):
     return archive.read_bytes()
 
 
+def run_icc(root,operation,file=None):
+    command=[sys.executable,str(ROOT/'icc_worker.py'),str(root),operation]
+    if file is not None:command.append(str(file))
+    result=subprocess.run(command,capture_output=True,timeout=25)
+    if result.returncode:raise WorkError('ICC: '+result.stderr.decode(errors='replace')[-350:].strip())
+    return json.loads(result.stdout)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'PrintPilot-PDF-Studio/0.1'
     sys_version = ''
@@ -126,7 +136,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed():
             return self.error(403, 'Nur lokale Aufrufe sind zulässig.')
-        assets = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'), '/style.css': ('style.css', 'text/css'), '/overlay.mjs': ('overlay.mjs', 'text/javascript')}
+        if urlsplit(self.path).path=='/api/icc':
+            if not SLOTS.acquire(blocking=False):return self.error(503,'Dienst beschäftigt.')
+            try:return self.respond(200,json.dumps(run_icc(self.server.icc_root,'list')).encode(),'application/json; charset=utf-8')
+            except (WorkError,subprocess.TimeoutExpired):return self.error(422,'ICC-Profile konnten nicht gelesen werden.')
+            finally:SLOTS.release()
+        assets = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'), '/style.css': ('style.css', 'text/css'), '/overlay.mjs': ('overlay.mjs', 'text/javascript'), '/color_ui.mjs': ('color_ui.mjs', 'text/javascript')}
         item = assets.get(urlsplit(self.path).path)
         if not item:
             return self.error(404, 'Nicht gefunden.')
@@ -136,6 +151,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.error(403, 'Nur lokale Aufrufe sind zulässig.')
         parsed = urlsplit(self.path)
+        if parsed.path in ('/api/icc/import','/api/color/convert'):
+            return self.do_color_post(parsed.path)
         if parsed.path not in ('/api/inspect', '/api/preview', '/api/edit-plan', '/api/edit'):
             return self.error(404, 'Nicht gefunden.')
         if self.headers.get('Content-Type') != 'application/pdf' or self.headers.get('Transfer-Encoding'):
@@ -245,9 +262,29 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             SLOTS.release()
 
+    def do_color_post(self,path):
+        importing=path=='/api/icc/import';mime='application/octet-stream' if importing else 'application/json';limit=MAX_ICC_BYTES if importing else 8192
+        if self.headers.get('Content-Type')!=mime or self.headers.get('Transfer-Encoding'):return self.error(415,'Ungültiger ICC-Anfragetyp.')
+        try:size=int(self.headers.get('Content-Length','0'))
+        except ValueError:return self.error(400,'Ungültige Dateigröße.')
+        if not 0<size<=limit:return self.error(413,'ICC-Anfrage zu groß oder leer.')
+        if not SLOTS.acquire(blocking=False):return self.error(503,'Dienst beschäftigt.')
+        try:
+            with tempfile.TemporaryDirectory(prefix='printpilot-icc-') as name:
+                file=Path(name)/'request';data=self.rfile.read(size)
+                if len(data)!=size:raise WorkError('Unvollständige Anfrage.')
+                file.write_bytes(data);result=run_icc(self.server.icc_root,'import' if importing else 'convert',file)
+                self.respond(200,json.dumps(result).encode(),'application/json; charset=utf-8')
+        except WorkError as exc:self.error(422,str(exc))
+        except subprocess.TimeoutExpired:self.error(504,'ICC-Verarbeitung hat das Zeitlimit erreicht.')
+        except (OSError,ValueError):self.error(400,'ICC-Anfrage konnte nicht verarbeitet werden.')
+        finally:SLOTS.release()
 
-def make_server(port=8765):
-    return ThreadingHTTPServer(('127.0.0.1', port), Handler)
+
+def make_server(port=8765,icc_root=None):
+    server=ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    server.icc_root=Path(icc_root or os.environ.get('PRINTPILOT_ICC_ROOT') or (Path.home()/'.local/share/printpilot/pdf-studio/icc'))
+    return server
 
 
 if __name__ == '__main__':

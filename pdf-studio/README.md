@@ -159,3 +159,52 @@ Dokumentstruktur-Tags, Kommentare, Lesezeichen, optionale Inhalte und benannte
 Ressourcen im Katalog) werden vorsorglich abgelehnt. Noch keine freie Bearbeitung
 aller Boxen, ICC-Konvertierung, Beschnittgenerierung, oder Produktionsfreigabe.
 Nur lokale vertrauenswürdige PDFs; keine öffentliche Bereitstellung des Dienstes.
+
+## Phase 4: ICC Color Engine (erste Version)
+
+Installiere LittleCMS 2 als Systembibliothek (z.B. `liblcms2-2` unter Debian /
+Raspberry Pi OS; `brew install little-cms2` unter macOS). Keine ICC-Profile werden
+mit PrintPilot gebündelt oder automatisch als Druckstandard ausgewählt.
+Im Viewer unter **Farbmanagement** eigene `.icc`/`.icm`-Dateien importieren.
+ISO Coated v2, PSO Coated v3 und PSO Uncoated v3 müssen als tatsächliche
+ICC-Dateien importiert werden. Dateinamen oder Profilbeschreibungen allein
+sind keine Identitäts- oder Normvalidierung. Importierte Profile werden unter
+`~/.local/share/printpilot/pdf-studio/icc` (alternativ `PRINTPILOT_ICC_ROOT`)
+nach SHA-256 abgelegt, ohne Originaldateien zu überschreiben. Nur dieser lokale
+Profilbestand bleibt erhalten, keine PDFs oder Testfarbwerte.
+
+Die Engine prüft ICC-Header, Version v2/v4, Tag-Grenzen, Profilklasse,
+Farbraum und von LittleCMS gemeldete Rendering-Intent-Unterstützung. Die
+ICC-Transformation nutzt native LittleCMS-2-Formatter mit 16 Bit je Kanal,
+RGB/CMYK/Graustufen als Quelle und ein CMYK-Druckerprofil als Ziel.
+Rendering Intent und Tiefenkompensierung sind auswählbar; die tatsächliche
+Wirkung der Tiefenkompensation hängt vom Intent und den Profilen ab.
+Alle Einzelfarbwerte nutzen Prozentwerte (RGB 0–100 %, nicht 0–255).
+Optionaler Schwarzschutz erhält CMYK 0/0/0/K oder setzt exakt RGB 0/0/0 auf
+0/0/0/100. Diese klar gekennzeichnete Ausnahme überschreibt das ICC-Ergebnis
+bewusst und ist kein farbmetrischer Äquivalenznachweis. Andere neutrale Farben
+werden nicht ungefragt in K umgewandelt.
+
+CLI:
+
+    python color_engine.py describe ziel.icc
+    python color_engine.py convert quelle.icc ziel.icc 100 0 0 --intent relative --tac-limit 300
+
+Nominale Summe C+M+Y+K wird auf resultierenden Einzelwerten und explizit
+gezeichneten DeviceCMYK-Füll-/Konturfarbwerten im Preflight berechnet. Der
+Grenzwert ist optional und konfigurierbar; Überschreitungen werden gemeldet,
+niemals durch ungeeignete pauschale Kanalskalierung begrenzt. Bildpixel,
+Überdruckverrechnung, ICC-Konvertierung auf RIP-Ebene, transparente Inhalte
+und echte Gesamtfarbauftragsgrenzen sind damit nicht validiert. Der RIP-TAC
+bleibt `not_checked`. ICC-Output-Intents in PDF werden nach Möglichkeit
+analysiert und mit Profil-Hash ausgewiesen (keine Konformitätsprüfung).
+
+**Noch kein PDF-Farbumbau:** Konvertierung zunächst nur für Einzelfarbwerte,
+kein Eingriff in PDF-Objekte, keine pauschale Korrektur von vierfarbigem Schwarz,
+keine Sonderfarbenkonvertierung, kein DeviceLink/echter TAC-Limiter und kein
+Softproof. ICC-Dateien nur aus vertrauenswürdigen Quellen importieren; native
+Parser laufen im lokalen Dienst in separaten temporären Unterprozessen, noch
+nicht in einer produktiven Sandbox. Die Regressionstests nutzen die vorhandenen
+Artifex-Systemprofile (CMYK-SWOP, **kein** ECI-/FOGRA-Normprofil). Optional
+`PRINTPILOT_TEST_RGB_ICC` und `PRINTPILOT_TEST_CMYK_ICC` für andere lokale
+Testprofile setzen. Es werden keine Profile ins GitHub-Repository kopiert.

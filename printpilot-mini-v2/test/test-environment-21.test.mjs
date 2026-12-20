@@ -386,3 +386,15 @@ test('Personnel timeline works independently and alongside periodicals, validate
   assert.equal((await s.call('/api/v2/personnel/timeline?from=2026-01-01&to=2026-12-31')).status,422);
  }finally{s.sql.close()}
 });
+
+test('Personnel forms use equal-width bottom-aligned controls and responsive account cells',async()=>{
+ const s=setup();try{
+  await update(s,{personnel:true});
+  const html=await (await s.call('/personnel')).text();
+  assert.match(html,/\.row\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:8px;align-items:end/);
+  assert.match(html,/input:not\(\[type=checkbox\]\),select,button\{height:44px;min-height:44px/);
+  assert.match(html,/\.row>\*\{min-width:0;width:100%;margin:0\}/);
+  assert.match(html,/@media\(max-width:480px\)\{[^}]*\}\.stats\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(html,/@media\(max-width:350px\)\{\.row\{grid-template-columns:minmax\(0,1fr\)/);
+ }finally{s.sql.close()}
+});

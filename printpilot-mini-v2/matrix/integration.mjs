@@ -1,7 +1,10 @@
 // End-to-end test against a disposable, loopback-only Synapse homeserver.
 // Fictional accounts, ephemeral credentials. No PrintPilot D1 or Cloudflare.
+import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import {randomBytes,createHmac} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync,readdirSync} from 'node:fs';
 import {createClient} from 'matrix-js-sdk';
 import {logger} from 'matrix-js-sdk/lib/logger.js';
 import {OnlySignedDevicesIsolationMode} from 'matrix-js-sdk/lib/crypto-api/index.js';
@@ -11,6 +14,8 @@ import {makeChatModel} from './chat-model.mjs';
 import {makeMatrixUiSession} from './ui-session.mjs';
 import {makeSasSession} from './sas-session.mjs';
 import {makeRecoveryKeyAccess} from './recovery-key-access.mjs';
+import {openMatrixDeviceSession,deviceStorePrefix} from './browser-device-session.mjs';
+import {readMatrixAuthorization} from './authorization-db.mjs';
 const base=process.env.PP_MATRIX_TEST_URL,secret=process.env.PP_MATRIX_TEST_REGISTRATION;
 if(process.env.PP_MATRIX_DISPOSABLE!=='true'||!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(base||'')||!secret||secret.length<32)throw Error('Local disposable test only');
 logger.setLevel('silent');
@@ -94,6 +99,61 @@ try{
  assert.equal(await newPhone.keyAccess.callbacks.getSecretStorageKey({keys:{}}),null);
  console.log('PASS: first-device setup, explicit recovery-key save, cancelled setup, wrong-key rejection and non-destructive recovery on another device.');
  initialUi.close();recoveryUi.close();
+ phase='durable encrypted device session';
+ const durableAccount=await account('fictiondurable');
+ const durableLogin=(await raw('/_matrix/client/v3/login',{method:'POST',body:{type:'m.login.password',identifier:{type:'m.id.user',user:durableAccount.name},password:durableAccount.password,initial_device_display_name:'Durable test device'}})).data;
+ const durableId=durableLogin.user_id,deviceId=durableLogin.device_id;
+ let activeLock=false,closeReason,persistent,allowNewStore=true;
+ // Real 2.1 rights schema, in a disposable SQLite database, with fictitious
+ // authenticated device binding. Only this test maps the pinned HTTPS
+ // authorization result to the ephemeral loopback Matrix endpoint.
+ const authSql=new DatabaseSync(':memory:');authSql.exec('PRAGMA foreign_keys=ON');
+ const migrations=new URL('../migrations/',import.meta.url);
+ for(const file of readdirSync(migrations).filter(x=>x.endsWith('.sql')).sort())authSql.exec(readFileSync(new URL(file,migrations),'utf8'));
+ for(const file of ['v21-test-seed.sql','v21-test-user-modules.sql'])authSql.exec(readFileSync(new URL('../scripts/'+file,import.meta.url),'utf8'));
+ authSql.exec(readFileSync(new URL('./test-authorization-schema.sql',import.meta.url),'utf8'));
+ const email='durable@example.test',bindingId='00000000-0000-4000-8000-000000000001';
+ authSql.exec("UPDATE test_module_config SET messenger=1; INSERT INTO users(email,role,initials) VALUES('durable@example.test','user','DU'),('partner@example.test','user','PE'); INSERT INTO test_user_module_grants(email,messenger,updated_by) VALUES ('durable@example.test',1,'test'),('partner@example.test',1,'test')");
+ authSql.prepare("INSERT INTO test_matrix_identities(email,matrix_user_id,enabled) VALUES(?,?,1),(?,?,1)").run(email,durableId,'partner@example.test',partner.client.getUserId());
+ authSql.prepare("INSERT INTO test_matrix_device_bindings(binding_id,email,matrix_device_id,enabled,expires_at) VALUES(?,?,?,1,unixepoch()+3600)").run(bindingId,email,deviceId);
+ const authDb={prepare(source){const stmt=authSql.prepare(source);return {bind(...args){return {async all(){return {results:stmt.all(...args)}}}}}}};
+ const grant=async()=>{const result=await readMatrixAuthorization(authDb,{email,bindingId},{homeserver:'https://matrix.test',serverName:'matrix.test'});return result.allowed?{...result,homeserver:base}:result};
+
+ const localPassword='fictional local test passphrase '+randomBytes(8).toString('hex');
+ const opts={homeserver:base,issueGrant:async()=>{const verdict=await grant();return verdict.allowed?{...verdict,allowNewStore,accessToken:durableLogin.access_token}:verdict},authorize:grant,
+  unlock:async()=>localPassword,authUpload:async makeRequest=>makeRequest({type:'m.login.password',identifier:{type:'m.id.user',user:durableAccount.name},password:durableAccount.password}),
+  locks:{async request(name,opts,fn){if(activeLock)return fn(null);activeLock=true;try{return await fn({name})}finally{activeLock=false}}},
+  testOnlyLoopback:true,checkInterval:1000,onClosed:reason=>{closeReason=reason}};
+ const dbPrefix=await deviceStorePrefix(base,durableId,deviceId);
+ try{
+  persistent=await openMatrixDeviceSession(opts);
+  await persistent.ui.recovery.initialize(async key=>!!key);
+  await until(async()=> (await persistent.ui.status()).ready,'durable initial session ready');allowNewStore=false;
+  await assert.rejects(openMatrixDeviceSession(opts)); // concurrent tab
+  const created=(await persistent.ui.create({members:[partner.client.getUserId()],direct:true})).room_id;
+  await until(()=>partner.client.getRoom(created)?.getMyMembership()==='invite','durable test invite');
+  await partner.client.joinRoom(created);
+  await until(()=>partner.client.getRoom(created)?.getMyMembership()==='join','durable room joined');
+  const message='Fictional persistent history '+randomBytes(8).toString('hex');
+  await partner.secure.sendText(created,message);
+  await until(async()=> (await persistent.ui.messages(created)).some(m=>m.text===message),'durable history decrypted');
+  await persistent.lock();assert.equal(closeReason,'locked');assert.equal(activeLock,false);
+  assert.ok((await indexedDB.databases()).some(x=>x.name===dbPrefix+'::matrix-sdk-crypto'));
+  await assert.rejects(openMatrixDeviceSession({...opts,unlock:async()=>localPassword+' wrong'}));assert.equal(activeLock,false);
+  persistent=await openMatrixDeviceSession(opts);
+  await until(async()=> (await persistent.ui.messages(created)).some(m=>m.text===message),'same device reopens encrypted history without recovery key');
+  // Permission loss closes and stops the running SDK rather than only hiding a button.
+  authSql.exec("UPDATE test_user_module_grants SET messenger=0 WHERE email='durable@example.test'");await assert.rejects(persistent.ui.overview());
+  await until(()=>closeReason==='access-lost'&&!activeLock,'device session stopped after permission loss');
+  await assert.rejects(persistent.ui.messages(created));
+  authSql.exec("UPDATE test_user_module_grants SET messenger=1 WHERE email='durable@example.test'");persistent=await openMatrixDeviceSession(opts);
+  const oldUi=persistent.ui,loggedOut=await persistent.logout({confirmed:true});
+  assert.deepEqual(loggedOut,{remoteRevoked:true,localRemoved:true});
+  await assert.rejects(oldUi.overview());assert.equal(activeLock,false);
+  assert.ok(!(await indexedDB.databases()).some(x=>x.name.startsWith(dbPrefix)));
+  assert.equal((await raw('/_matrix/client/v3/account/whoami',{token:durableLogin.access_token})).status,401);
+  console.log('PASS: encrypted SDK IndexedDB, exclusive device session, wrong passphrase refused, history reopened, real PrintPilot module-revocation stop, logout and scoped local deletion.');
+ }finally{try{if(persistent)await persistent.lock()}finally{authSql.close()}}
  phase='verified devices and recovery';
  const a=await device(alice,'Test workstation'),b=await device(bob,'Test phone'),o=await device(outsider,'Unrelated test device',{signed:false});
  phase='private encrypted room';

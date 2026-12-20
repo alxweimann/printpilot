@@ -2,9 +2,12 @@
 // all cryptography. No server-side plaintext or fallback to the old pilot.
 const enc='m.megolm.v1.aes-sha2',mxid=/^@[a-z0-9._=+\/-]+:[a-z0-9.-]+(?::\d+)?$/i;
 const locked=()=>Error('Messenger gesperrt: verschlüsselter und privater Raum bzw. verifiziertes Gerät erforderlich.');
-export async function makeEncryptedClient(client, isolationMode,{useIndexedDB=true}={}){
- if(!client||!isolationMode)throw locked();
- await client.initRustCrypto({useIndexedDB});
+export async function makeEncryptedClient(client, isolationMode,{useIndexedDB=true,cryptoDatabasePrefix,storageKey}={}){
+ if(!client||isolationMode?.kind!==1)throw locked();
+ if(useIndexedDB&&(typeof cryptoDatabasePrefix!=='string'||!/^pp-matrix-v1-[0-9a-f]{64}$/.test(cryptoDatabasePrefix)||
+    !(storageKey instanceof Uint8Array)||storageKey.length!==32))throw locked();
+ await client.initRustCrypto(useIndexedDB?{useIndexedDB:true,cryptoDatabasePrefix,storageKey}:{useIndexedDB:false});
+ storageKey=undefined;
  const crypto=client.getCrypto();
  if(!crypto||typeof crypto.setDeviceIsolationMode!=='function')throw locked();
  // Only the official SDK's OnlySignedDevicesIsolationMode is passed here.

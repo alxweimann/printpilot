@@ -114,6 +114,6 @@ export function makeMatrixUiSession(client,secure,security,{expectedUserId,autho
    mismatch:async()=>{await access();return verification().mismatch()},
    cancel:async()=>{if(sas)await sas.cancel()}
   }),
-  close(){closed=true;if(sas)sas.cancel().catch(()=>{})}
+  close(){closed=true;return sas?sas.cancel().catch(()=>{}):Promise.resolve()}
  });
 }

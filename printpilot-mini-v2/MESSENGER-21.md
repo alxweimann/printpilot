@@ -220,3 +220,73 @@ Browser-/Mobilgeräte-Systemtest. Offen: sicherer Browser-Sitzungsaufbau
 mit exklusiver Geräteablage und Login-/UIA-Anbindung, serverseitig
 verbindliche PrintPilot-/Matrix-Konten- und Rechtezuordnung, interaktive
 Geräteentzug-Oberfläche und die abschließenden Systemtests.
+
+## 20.12.2026 – dauerhafte Gerätesitzung und Rechteprüfung
+
+Neue isolierte Browser-Laufzeit in `matrix/browser-device-session.mjs`,
+`matrix/local-device-key.mjs`, `matrix/browser-messenger.mjs` und
+`matrix/device-unlock-view.mjs`. Der bestehende Messenger erhält Schaltflächen
+zum Sperren und bestätigten Abmelden. Vor sämtlichen lokalen Crypto-Zugriffen
+muss ein vertrauenswürdiger Login-Broker ein passendes Matrix-Gerät samt
+Access-Token und aktueller Freigabe bestätigen. Ein Matrix-`whoami`-Aufruf
+prüft Benutzer- und Geräte-ID gegen den Grant. Nur der gepinnte
+Homeserver-Ursprung ist erlaubt; HTTP ist ausschließlich für den expliziten
+disposablen Loopback-Integrationstest erlaubt. Token und Nachrichtentimeline
+bleiben im Arbeitsspeicher (SDK MemoryStore ohne LocalStorage-Parameter).
+Keine neue produktive Login-Strecke oder Worker-Route.
+
+Die Crypto-Datenbank ist pro Homeserver, Matrix-Konto und Gerät eindeutig
+benannt. Web Locks verhindern einen gleichzeitig laufenden SDK-Client mit
+derselben Ablage innerhalb desselben Browserprofils. Eine lokale, getrennte
+Passphrase mit mindestens 16 Zeichen entsperrt die Ablage; bei Neuanlage
+muss sie wiederholt werden. Web Crypto PBKDF2-SHA-256 (600.000 Iterationen,
+zufälliger 32-Byte-Salt) liefert zwei voneinander getrennte 32-Byte-Teile:
+den Crypto-Store-Schlüssel für das offizielle Matrix-Rust-SDK und einen
+HMAC-Prüfschlüssel. Nur Salt und Prüftag sind in der gerätespezifischen
+Metadaten-DB gespeichert. Falsche Passphrasen werden vor Öffnung des
+SDK-Stores abgewiesen. Die eigenen Bytekopien werden nach Gebrauch gelöscht;
+JavaScript-/SDK-Arbeitsspeicher ist kein sicher löschbarer Datenträger.
+Fehlt bei einem bestehenden Gerät die Ablage, wird sie nicht einfach neu
+angelegt. Der Broker muss die Neuanlage explizit erlauben (`allowNewStore`)
+und dieses Recht nach bestätigter Geräteanlage serverseitig widerrufen.
+Browser ohne benötigte IndexedDB-/Web-Locks-Unterstützung bleiben gesperrt.
+
+Sperren beendet die UI und den SDK-Sync, entfernt Zugangsdaten aus der
+laufenden Sitzung und lässt die verschlüsselte lokale Ablage bestehen.
+Jeder UI-Zugriff und regelmäßige Hintergrundprüfungen benötigen eine
+aktuelle Berechtigungsbestätigung; bei Ablauf, Fehler, Zugriffsentzug
+oder Seitenwechsel wird die Sitzung beendet. Browser können
+Hintergrundprüfungen drosseln. Explizites Abmelden versucht die Matrix-Sitzung
+serverseitig zu widerrufen und löscht ausschließlich die gerätespezifischen
+lokalen Datenbanken. Erfolg wird erst nach Bestätigung gemeldet; bei
+blockierter Löschung bleibt die exklusive Sperre bestehen, solange eine
+Löschung noch aussteht. Ein verlorenes Gerät muss zusätzlich serverseitig
+über die spätere Verwaltung gesperrt werden.
+
+`matrix/authorization-db.mjs` prüft die vorhandene 2.1-Modulverwaltung
+direkt auf Datenbankebene: globaler Messenger-Schalter, persönliches Modulrecht,
+aktive Mitarbeiterkonten, SUPERADMIN-Sonderregel, explizite Matrix-Konto-
+Zuordnung und zeitlich begrenzte serverseitig authentifizierte Gerätebindung.
+DISPLAY ist auch bei fehlerhafter Freigabe ausgeschlossen. Die Ausgabe für
+die Chatliste enthält nur Matrix-IDs und Kürzel der berechtigten gemappten
+Mitarbeiter. Kein Mandant und keine zusätzliche Benutzerverwaltung.
+`matrix/test-authorization-schema.sql` liegt bewusst außerhalb der Worker-
+Migrationen; die lesende Schnittstelle ist noch nicht öffentlich geroutet,
+es werden keine echten Konten angelegt und keine Zugangstoken gespeichert.
+Der produktive Broker muss die geprüfte Gerätebindung ausschließlich aus
+seiner vertrauenswürdigen Sitzung ableiten (nicht aus Browserparametern),
+Geräteanmeldungen und die Erstinitialisierung serialisieren und die
+eigentliche Matrix-Kontosperre/Token-Revocation bei Rechteentzug umsetzen.
+
+**Validierung:** 157/157 lokale Node-Tests. Der echte lokale Synapse-
+Integrationstest nutzt zusätzlich `fake-indexeddb` 6.2.4 als ausschließlich
+testseitige IndexedDB-Implementierung, die tatsächliche verschlüsselte
+SDK-Store-Implementierung und die echte PrintPilot-2.1-SQL-Rechtestruktur.
+Geprüft: exklusiver Zugriff, falsche lokale Passphrase, Wiederöffnen derselben
+Geräteidentität und Entschlüsselung des vorherigen Verlaufs ohne Recovery-Key,
+Sitzungsstopp nach Änderung des echten Modulrechts, explizites Abmelden
+mit ungültig gewordenem Matrix-Token und bestätigte Löschung aller drei
+gerätespezifischen Datenbanken. Die bisherigen E2EE-, Recovery-, SAS- und
+Geräteentzug-Integrationstests bleiben bestanden. Dies ist ein SDK-/Datenbank-
+Integrationstest, kein Test in realem Safari/Chrome oder auf realen
+Smartphones. Kein Hosting, kein Deployment, keine Änderungen an 2.0.

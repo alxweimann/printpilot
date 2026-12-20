@@ -22,5 +22,16 @@ export function makeSecurityCenter(client) {
     blocked:verification?.blocked===true};
   }));
  }
- return Object.freeze({status,devices});
+ async function removeDevice(target,{confirmed=false,auth}={}){
+  if(confirmed!==true||typeof target!=='string'||!target||target===deviceId)
+   throw Error('Explicit confirmation and another device required');
+  if(!(await status()).ready)throw Error('Trusted source device required');
+  if(!(await devices()).some(d=>d.id===target))throw Error('Unknown device');
+  // Matrix handles interactive authentication; caller must handle challenges.
+  // Never retain auth credentials or claim previously downloaded keys are erased.
+  await client.deleteDevice(target,auth);
+  if((await devices()).some(d=>d.id===target))throw Error('Device removal not confirmed');
+  return {removed:true,id:target};
+ }
+ return Object.freeze({status,devices,removeDevice});
 }

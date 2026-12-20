@@ -257,3 +257,43 @@ Für `rich_black_text` entfallen die beiden ICC-Parameter. Der neue Farbkorrektu
 Workflow ist ausschließlich für vertrauenswürdige lokale PDFs gedacht; keine
 öffentliche Bereitstellung. Die UI ist implementiert, ein vollständiger visueller
 Browser-End-to-End-Test steht mangels lauffähiger Chromium-Installation noch aus.
+
+### Phase 4c: JPEG, verschachtelte Bildressourcen, XMP und Output Intent
+
+Die zuvor genannten Einschränkungen für alle JPEGs und jegliche XMP-Daten
+wurden eingegrenzt:
+
+- Direkte RGB-JPEG-Bilder (8 Bit, DCT, ohne spezielle DecodeParms, eingebettetes
+  JPEG-ICC oder EXIF-Rotation) werden mit Pillow dekodiert und per LittleCMS
+  konvertiert. CMYK-Ergebnis wird verlustfrei Flate-komprimiert, nicht erneut als
+  JPEG kodiert. Bestehende JPEG-Verluste werden dadurch nicht rückgängig gemacht.
+- Bild-XObjects in verschachtelten, nicht transparenten Form-XObjects mit eigenen
+  Ressourcen werden bis acht Form-Ebenen verarbeitet. Ressourcenpfade sind im
+  Korrekturplan enthalten. Die Engine kopiert nur die veränderten Formzweige;
+  gemeinsam verwendete Originalressourcen in anderen Seiten bleiben unangetastet.
+  Form-Inhaltsstreams und übrige Formressourcen werden nachgeprüft. Form-Text und
+  Form-Vektoren bleiben weiterhin unverändert; vererbte Ressourcen, komplexe
+  Grafikzustände, Masken, Shadings, JPX und spezielle JPEG-Fälle werden übersprungen.
+- Gewöhnliches, sicher analysierbares XMP ohne erkannte Konformitätsdeklaration
+  bleibt unverändert. Erkannte andere Konformitätsstandards (z.B. PDF/A) werden
+  abgelehnt. PDF/X-deklarierte oder nicht sicher analysierbare XMP-Dateien können
+  nur nach ausdrücklicher Auswahl der **nicht zertifizierten Arbeitskopie**
+  verarbeitet werden: Bei Bedarf werden die gesamte XMP-Metadatenstruktur und
+  die PDF/X-Info-Deklarationsfelder entfernt. Andere Info-Felder bleiben erhalten;
+  die verworfenen Metadaten sind durch Originalhash und Änderungsplan dokumentiert,
+  werden aber nicht als separate Wiederherstellungsdatei exportiert. Die Entfernung
+  betrifft aktive Deklarationen und den XMP-Katalogverweis, nicht eine sichere
+  Bereinigung aller unreferenzierten PDF-Objekte. Es wird keine
+  PDF/X-Konformität bescheinigt oder XMP-Normkonformität festgestellt. CLI:
+  `pdf_color.py plan ... --working-copy`. Die eigentliche Ausgabe erfordert danach
+  wie gehabt eine gesonderte Bestätigung.
+- Optionaler Modus `assign_output_intent`: nur **fehlenden** Output Intent anhand
+  eines ausdrücklich ausgewählten CMYK-Drucker-ICC hinzufügen. Dies weist eine
+  Ausgabebedingung zu, ohne irgendeinen Farbwert zu konvertieren. Bestehende Output
+  Intents werden nicht ersetzt; der ICC-Hash und unveränderte Seiteninhalte werden
+  nachgeprüft. Keine Behauptung von PDF/X-Konformität. CLI:
+  `python pdf_color.py plan original.pdf assign_output_intent --dst-icc ziel.icc`.
+- Preflight meldet beobachtete Separation-/DeviceN-Namen, Alternativfarbraum,
+  Tint-Funktionstyp und reservierte Namen `/All` bzw. `/None`. Tint-Funktionen
+  werden nicht ausgewertet, und Sonderfarben werden noch nicht in Prozessfarben
+  konvertiert (kein automatischer Verlust von Schmuckfarben). RIP-TAC bleibt offen.

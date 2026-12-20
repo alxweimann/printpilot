@@ -11,11 +11,11 @@ def token(plan):return hashlib.sha256(json.dumps(plan,sort_keys=True,separators=
 def main():
     p=argparse.ArgumentParser();p.add_argument('root');p.add_argument('input');p.add_argument('request');p.add_argument('directory');args=p.parse_args()
     try:
-        req=json.loads(Path(args.request).read_text());required={'mode','source','stage'};optional={'src_icc','dst_icc','intent','bpc','preserve_black','token','approve'}
+        req=json.loads(Path(args.request).read_text());required={'mode','source','stage'};optional={'src_icc','dst_icc','intent','bpc','preserve_black','token','approve','metadata_policy'}
         if not isinstance(req,dict) or not required<=set(req) or set(req)-required-optional:raise ValueError('invalid color request')
         if req['stage'] not in ('plan','apply'):raise ValueError('invalid stage')
         store=ProfileStore(args.root);src=store.get(req['src_icc']) if req.get('src_icc') else None;dst=store.get(req['dst_icc']) if req.get('dst_icc') else None
-        plan=make_plan(args.input,req['mode'],src,dst,intent=req.get('intent','relative'),bpc=req.get('bpc',True),preserve_black=req.get('preserve_black',True))
+        plan=make_plan(args.input,req['mode'],src,dst,intent=req.get('intent','relative'),bpc=req.get('bpc',True),preserve_black=req.get('preserve_black',True),metadata_policy=req.get('metadata_policy','preserve'))
         if plan['source_sha256']!=req['source']:raise ValueError('source revision differs')
         check=token(plan)
         if req['stage']=='plan':print(json.dumps({'plan':plan,'token':check}));return

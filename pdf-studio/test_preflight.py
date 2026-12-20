@@ -91,7 +91,7 @@ class PreflightTests(unittest.TestCase):
         page[N('/Contents')]=writer._add_object(stream(b'/Spot cs 0.7 scn 0 0 100 100 re f'))
         writer.write(self.path);result=self.run_profile()
         self.assertIn('Separation:/TestSpot',result['colors'])
-        self.assertIn('SPOT_COLOR',{f['code'] for f in result['findings']})
+        self.assertIn('SPOT_COLOR',{f['code'] for f in result['findings']});spot=result['spot_definitions'][0];self.assertEqual(spot['names'],['/TestSpot']);self.assertEqual(spot['alternate_color_space'],'DeviceCMYK');self.assertEqual(spot['tint_function_type'],'2');self.assertFalse(spot['conversion_verified'])
 
     def test_custom_levels_and_thresholds(self):
         self.fixture()

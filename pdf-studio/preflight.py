@@ -56,6 +56,19 @@ def color_family(value, resources, seen=None):
     return color_family(alternate, resources, seen) if alternate is not None else 'unknown'
 
 
+def spot_definition(value,resources,seen=None):
+    seen=set() if seen is None else seen;value=resolve(value)
+    if not isinstance(value,ArrayObject):
+        name=str(value)
+        if name in seen or len(seen)>10:return None
+        seen.add(name);alternate=resource(resources,'/ColorSpace',name)
+        return spot_definition(alternate,resources,seen) if alternate is not None else None
+    if len(value)<4 or str(value[0]) not in ('/Separation','/DeviceN'):return None
+    names=resolve(value[1]);names=[str(x) for x in names] if isinstance(names,ArrayObject) else [str(names)]
+    fn=resolve(value[3]);kind=fn.get('/FunctionType') if hasattr(fn,'get') else None
+    return {'space':str(value[0])[1:],'names':names,'alternate_color_space':color_family(value[2],resources),'tint_function_type':str(kind) if kind is not None else None,'reserved_names':[n for n in names if n in ('/All','/None')],'conversion_verified':False}
+
+
 def font_embedding(font):
     if not font:
         return 'unknown'
@@ -87,7 +100,7 @@ class Scanner:
         self.objects = []
         self.truncated = False
         self.current_id = None
-        self.nominal_cmyk = []
+        self.nominal_cmyk = [];self.spot_definitions={}
 
     def finding(self, rule, severity, code, message, **data):
         severity = self.profile["levels"].get(code, severity)
@@ -122,8 +135,14 @@ class Scanner:
         elif family.startswith(('Separation:', 'DeviceN:')):
             self.finding('color','info','SPOT_COLOR','Sonderfarbraum erkannt; Zuordnung prüfen.',family=family)
 
+    def record_spot(self,definition):
+        if definition:
+            key=(self.page,str(definition))
+            if len(self.spot_definitions)<MAX_RECORDS:self.spot_definitions[key]={'page':self.page,**definition}
+            else:self.truncated=True
+
     def paint(self, state, channel):
-        family=state[channel];self.color(family)
+        family=state[channel];self.color(family);self.record_spot(state.get(channel+'_spot'))
         values=state.get(channel+'_values')
         if family!='DeviceCMYK' or values is None:return
         if len(values)!=4 or not all(isfinite(x) and 0<=x<=1 for x in values):
@@ -144,7 +163,7 @@ class Scanner:
         else:
             family = color_family(image.get('/ColorSpace'),resources)
             mono = int(image.get('/BitsPerComponent', 0)) == 1 and family == 'DeviceGray'
-            self.color(family)
+            self.color(family);self.record_spot(spot_definition(image.get('/ColorSpace'),resources))
         if image.get('/SMask') or image.get('/Mask'):
             self.finding('transparency','info','IMAGE_MASK','Bildmaske oder Softmask vorhanden.')
         try:
@@ -187,10 +206,10 @@ class Scanner:
             elif operator in (b'g',b'G',b'rg',b'RG',b'k',b'K'):
                 channel='fill' if operator.islower() else 'stroke'
                 state[channel]={b'g':'DeviceGray',b'rg':'DeviceRGB',b'k':'DeviceCMYK'}[operator.lower()]
-                state[channel+'_values']=tuple(float(v) for v in operands) if operator.lower()==b'k' else None
+                state[channel+'_values']=tuple(float(v) for v in operands) if operator.lower()==b'k' else None;state[channel+'_spot']=None
             elif operator in (b'cs',b'CS'):
                 channel='fill' if operator==b'cs' else 'stroke'
-                state[channel]=color_family(operands[0],resources);state[channel+'_values']=None
+                state[channel]=color_family(operands[0],resources);state[channel+'_values']=None;state[channel+'_spot']=spot_definition(operands[0],resources)
             elif operator in (b'sc',b'SC',b'scn',b'SCN'):
                 channel='fill' if operator.islower() else 'stroke'
                 if state[channel]=='DeviceCMYK':state[channel+'_values']=tuple(float(v) for v in operands)
@@ -284,4 +303,4 @@ def run_preflight(reader, pages, profile_name, overrides=None):
         applicable=[f for f in scanner.findings if f['rule']==rule]
         problems=[f for f in applicable if f['severity'] in ('error','warning')]
         checks[rule]={'coverage':'not_checked' if rule in not_checked else 'partial' if rule in scanner.incomplete or rule in ('color','fonts','image_resolution','transparency','overprint','output_intent','nominal_tac') else 'checked', 'errors':sum(f['severity']=='error' for f in problems),'warnings':sum(f['severity']=='warning' for f in problems)}
-    return {'profile':profile_name,'settings':profile,'checks':checks,'findings':scanner.findings,'colors':dict(scanner.colors),'fonts':list(scanner.fonts.values()),'images':scanner.images,'output_intents':intents,'pdfx_declared':declaration,'production_approved':False,'objects':scanner.objects,'nominal_cmyk_samples':scanner.nominal_cmyk,'report_truncated':scanner.truncated}
+    return {'profile':profile_name,'settings':profile,'checks':checks,'findings':scanner.findings,'colors':dict(scanner.colors),'fonts':list(scanner.fonts.values()),'images':scanner.images,'output_intents':intents,'pdfx_declared':declaration,'production_approved':False,'objects':scanner.objects,'nominal_cmyk_samples':scanner.nominal_cmyk,'spot_definitions':list(scanner.spot_definitions.values()),'report_truncated':scanner.truncated}

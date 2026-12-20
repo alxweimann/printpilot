@@ -142,6 +142,9 @@ def make_plan(source,options,*,allow_blank=False,inspection=None):
     if isinstance(options,dict) and options.get("mode")=="cut_stack":
         from cutstack import make_plan as cutstack_plan
         return cutstack_plan(source,options)
+    if isinstance(options,dict) and options.get("mode")=="gang":
+        from gang import make_plan as gang_plan
+        return gang_plan(source,options)
     o=normalize(options);report=inspection if inspection is not None else inspect_pdf(source);front=page_geometry(report,o['page'],D(o['bleed_mm']))
     back=page_geometry(report,o['back_page'],D(o['bleed_mm'])) if 'back_page' in o else None
     if back and any(abs(a-b)>EPS for a,b in zip(front['size'],back['size'])):raise ValueError('front and back displayed TrimBox sizes must match; no scaling')
@@ -203,7 +206,7 @@ def make_plan(source,options,*,allow_blank=False,inspection=None):
     return {'version':2,'kind':'step_repeat','options':o,'source_sha256':report['source_sha256'],'source_trim_mm':strings((tw,th)),'source_clip_pdf':strings(front['clip']),'source_rotation':front['rotation'],'source_user_unit':str(front['unit']),'metadata_changes':meta,'algorithm':algorithm,'fit_tolerance_mm':str(EPS),'placements':placements,'count':len(placements),'finished_per_sheet':len(placements),'trim_utilization_percent':str(util.quantize(D('.01'))),'shared_printable_mm':strings(shared),'sides':sides,'artwork_coverage_verified':False,'production_approved':False,'requires_explicit_approval':True}
 
 def resource_name(plan,side,page):
-    if plan['kind']=='cut_stack':return '/PPSource'+str(page)
+    if plan['kind'] in ('cut_stack','gang'):return '/PPSource'+str(page)
     return '/PPImposeSource' if page==side['page'] else '/PPImposeBack'
 
 def artwork_bytes(page):
@@ -227,13 +230,16 @@ def apply(source,plan,output,audit,approved=False):
         if snap.stat().st_size>MAX_BYTES or digest(snap)!=plan.get('source_sha256'):raise ValueError('source revision differs')
         if make_plan(snap,plan['options'])!=plan:raise ValueError('plan mismatch')
         with snap.open('rb') as f:
-            old=PdfReader(f,strict=True);writer=PdfWriter(clone_from=old,strict=True,keep_initial_header=True);meta=plan['metadata_changes'];refs=[]
+            old=PdfReader(f,strict=True);writer=PdfWriter(clone_from=old,strict=True,keep_initial_header=True);meta=plan['metadata_changes'];refs=[];form_cache={}
             for side in plan['sides']:
                 objects=Dict()
                 for j,src in enumerate(side['sources']):
-                    page=writer.pages[src['page']-1]
-                    form=Stream();form.set_data(artwork_bytes(page));form.update(Dict({N('/Type'):N('/XObject'),N('/Subtype'):N('/Form'),N('/FormType'):Num(1),N('/BBox'):Rect(rect(src['source_clip_pdf'])),N('/Resources'):copy_dict(res(page))}))
-                    objects[N(resource_name(plan,side,src['page']))]=writer._add_object(form.flate_encode())
+                    key=(src['page'],tuple(src['source_clip_pdf']))
+                    if key not in form_cache:
+                        page=writer.pages[src['page']-1]
+                        form=Stream();form.set_data(artwork_bytes(page));form.update(Dict({N('/Type'):N('/XObject'),N('/Subtype'):N('/Form'),N('/FormType'):Num(1),N('/BBox'):Rect(rect(src['source_clip_pdf'])),N('/Resources'):copy_dict(res(page))}))
+                        form_cache[key]=writer._add_object(form.flate_encode())
+                    objects[N(resource_name(plan,side,src['page']))]=form_cache[key]
                 refs.append(objects)
             for i in range(len(writer.pages)-1,-1,-1):writer.remove_page(i,clean=True)
             sw,sh=(mm_to_pt(v) for v in plan['options']['sheet_mm'])

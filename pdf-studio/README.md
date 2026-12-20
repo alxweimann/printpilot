@@ -544,3 +544,87 @@ industrielle Millionen-Datensatz-Skalierung. Keine Datengenerierung
 aus CSV/XLSX und kein formales PDF/VT-/FreeForm-Handling; die Eingabe
 muss als fertige PDF vorliegen. Browser-E2E-Skript erweitert; der
 lokale Chromium-Programmstart ist weiterhin nicht möglich.
+
+## Phase 6d: Sammelformen – verschiedene Auftragsformate und Auflagen
+
+`mode:"gang"`: bis zu 24 Aufträge aus ausgewählten Seiten einer
+gemeinsamen Quell-PDF. Jede Seite ist maximal einem Auftrag bzw. einer
+Auftragsseite zugeordnet. Unterschiedliche Endformate, Auflagen
+(1–1.000.000 Exemplare je Auftrag), Beschnitte und zulässige Drehungen/
+Laufrichtungen sind möglich. Eine Gruppe ist immer dieselbe Papier-/
+Druckbedingung; die Material-/Maschineneignung wird nicht automatisch
+geprüft. Ein- oder doppelseitig mit getrennten Vorder-/Rückformen,
+bei Duplex jede Vorderseite mit expliziter Rückseite gleicher Größe;
+gleiche Wende- und Versatzregeln wie Phase 6b. Kein gemeinsamer
+Umschlag-/Umstülp-Druck mit gemischten Aufträgen in dieser Phase.
+
+Der Algorithmus belegt freie Rechtecke, trennt sie mit guillotinenfähigen
+horizontalen/vertikalen Schnitten und vergleicht sechs deterministische
+Platzierungsstrategien. Die tatsächlichen Beschnittrechtecke und
+Zwischenschnitte werden nochmals auf Überschneidungen überprüft.
+Die Druckform wird so oft wiederholt, wie alle darauf enthaltenen
+Aufträge ohne Überproduktion zulassen. Restauflagen werden in weiteren
+Formen eingeplant; die Stückzahlen aller Motive werden mathematisch
+gegen die Anforderung abgeglichen. Die Druckform-Layouts sind
+heuristisch, nicht global optimal.
+
+Zusätzlich wird eine Einzelproduktion mit derselben Packstrategie
+berechnet. Ist deren Bogenanzahl kleiner (oder bei gleicher Bogenanzahl
+die Anzahl verschiedener Formen kleiner), wird stattdessen der
+Einzelplan verwendet. Die im Plan ausgewiesene Bogenzahl-Einsparung
+bezieht sich nur auf diesen internen Vergleich; keine monetäre
+Kostenberechnung. Beispiel: 120 Karten 85 × 55 mm und 87 Flyer
+105 × 148 mm, 3 mm Beschnitt, SRA3 450 × 320 mm, Ränder 5/5/5/10 mm,
+2 mm zusätzlicher Zwischenraum: 21 statt 24 Bogen, exakt 207 Exemplare
+auf vier unterschiedlichen Druckformen. Große Testauflagen 120.000
+und 80.001 wurden mit exakten Mengen und kompaktem PDF exportiert.
+
+Die PDF enthält nur die unterschiedlichen Formen (eine Seite je Form,
+zwei bei Duplex). **Nicht jede PDF-Seite nur einmal drucken:** Der
+Laufzettel `gang-runlist.csv` (UTF-8 BOM, Semikolon) enthält die
+Druckbogenanzahl pro Form, PDF-Seitennummern, Nutzen je Auftrag,
+erzeugte und geforderte Mengen sowie ggf. die Originalquellen-Prüfsummen
+und deren lokale Seitennummern. Der ZIP enthält außerdem die PDF und
+das vollständige Prüfprotokoll. Wiederverwendbare Quell-Form-XObjects
+werden pro Seite/Beschnittrahmen zwischengespeichert, nicht je Form
+erneut eingebettet.
+
+JSON-Optionen für die vorhandenen Plan-/Export-Endpunkte:
+
+    {"mode":"gang","jobs":[
+      {"name":"Karten","page":1,"quantity":120,"bleed_mm":3},
+      {"name":"Flyer","page":2,"quantity":87,"rotation":"auto"}],
+     "sheet_mm":[450,320],"margins_mm":[5,5,5,10],
+     "bleed_mm":3,"gap_mm":[2,2],"rotation":"auto"}
+
+Optional je Auftrag `grain:"width"` oder `"height"` mit gesetztem
+`sheet_grain`; `duplex:true` mit `turn` und `back_page` je Auftrag,
+`back_offset_mm`; vorhandene Markenoptionen. Ein expliziter Drehwert
+je Auftrag überschreibt den globalen Standard.
+
+**Mehrere separate PDFs:** Im Sammelformen-Panel wählbar. Der lokale
+Endpunkt `/api/gang-import` nimmt ein binäres, längenbegrenztes Paket
+von 2–24 PDF-Dateien (JSON-Liste `sizes` im Query, `approve=1`,
+application/octet-stream) und stellt eine neue nicht zertifizierte
+Arbeitskopie zusammen. Die Quelldateien bleiben unverändert. Alle
+Quellseiten samt Rohinhalten, Ressourcen und Geometrie werden nach dem
+Schreiben verifiziert. Identische OutputIntents (oder bei allen keine)
+sind zwingend; widersprüchliche OutputIntents werden abgelehnt,
+nicht automatisch konvertiert. Andere komplexe Dokumentfeatures
+werden abgelehnt. Dokument-Info-/XMP-Deklarationen der einzelnen
+Dateien werden bewusst nicht übernommen, deshalb ausdrückliche
+Freigabe erforderlich. Quell-Prüfsummen und Seitenbereiche stehen
+in `/PPGangSources` der Arbeitskopie; der Laufzettel übernimmt
+diese deklarierten Herkunftsdaten. Originaldateinamen verbleiben im
+Browser und werden dort als Auftragsnamen vorgeschlagen.
+Die Arbeitskopie ist nicht PDF/X-zertifiziert; die ursprünglichen
+Dateien bleiben unverändert.
+
+**Grenzen:** max. 250 Nutzen je Form und 200 verschiedene Formen,
+1.000 Quellseiten, 100 MiB Eingang/Arbeitskopie, keine automatische
+Material-/Maschinenklassifikation, kein global optimales Nesting,
+kein direkter Maschinen-Druckauftrag, keine Schneidemaschinenprogramme.
+Marken können bei Kollision entfallen (Anzahl im Protokoll).
+Komplexe Transparenzen bleiben ausgeschlossen. Die Ausgabe und
+lokalen HTTP-Endpunkte werden automatisiert getestet; Browser-E2E
+bleibt mangels funktionsfähigem Chromium offen.

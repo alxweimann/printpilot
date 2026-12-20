@@ -107,6 +107,26 @@ class ServiceTests(unittest.TestCase):
         status,body,_=call('apply',{**req,'approve':True});self.assertEqual(status,200,body[:300])
         with zipfile.ZipFile(io.BytesIO(body)) as z:
             p=z.read('imposed.pdf');self.assertEqual(len(PdfReader(io.BytesIO(p)).pages),4);self.assertIn('cut-stack-map.csv',z.namelist());self.assertEqual(len(z.read('cut-stack-map.csv').decode('utf-8-sig').splitlines()),9)
+    @unittest.skipUnless(shutil.which('pdftoppm'), 'Poppler missing')
+    def test_gang_import_plan_preview_and_runlist(self):
+        from pypdf.generic import DecodedStreamObject
+        parts=[]
+        for width,height in ((80,60),(100,150)):
+            w=PdfWriter();page=w.add_blank_page(width,height);page[NameObject('/TrimBox')]=RectangleObject((0,0,width,height))
+            stream=DecodedStreamObject();stream.set_data(b'0 0 1 rg 0 0 300 300 re f');page[NameObject('/Contents')]=w._add_object(stream)
+            out=io.BytesIO();w.write(out);parts.append(out.getvalue())
+        query={'sizes':json.dumps([len(p) for p in parts])};headers={'Content-Type':'application/octet-stream'}
+        self.assertEqual(self.request('POST','/api/gang-import?'+urlencode(query),b''.join(parts),headers)[0],400)
+        query['approve']='1';status,pdf,h=self.request('POST','/api/gang-import?'+urlencode(query),b''.join(parts),headers)
+        self.assertEqual(status,200,pdf[:300]);self.assertEqual(json.loads(h['X-PrintPilot-Page-Counts']),[1,1])
+        req={'source':hashlib.sha256(pdf).hexdigest(),'options':{'mode':'gang','jobs':[{'name':'A','page':1,'quantity':120},{'name':'B','page':2,'quantity':87}],'sheet_mm':[100,100],'margins_mm':[5,5,5,5],'bleed_mm':0,'gap_mm':[2,2],'rotation':'auto'}}
+        call=lambda stage,r:self.post('/api/impose-'+stage+'?'+urlencode({'request':json.dumps(r)}),pdf)
+        status,body,_=call('plan',req);self.assertEqual(status,200,body[:300]);draft=json.loads(body);req['token']=draft['token'];self.assertTrue(draft['plan']['quantity_verified']);self.assertEqual(len(draft['plan']['declared_compilation_sources']),2)
+        status,body,_=call('preview',{**req,'preview_side':draft['plan']['output_page_count']});self.assertEqual(status,200,body[:300]);self.assertTrue(body.startswith(b'\x89PNG'))
+        self.assertEqual(call('apply',req)[0],400);status,body,_=call('apply',{**req,'approve':True});self.assertEqual(status,200,body[:300])
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            p=z.read('imposed.pdf');self.assertEqual(len(PdfReader(io.BytesIO(p)).pages),draft['plan']['output_page_count']);self.assertIn('gang-runlist.csv',z.namelist());self.assertIn(hashlib.sha256(parts[0]).hexdigest(),z.read('gang-runlist.csv').decode('utf-8-sig'))
+
     def test_inspection(self):
         status, body, _ = self.post('/api/inspect?width=210&height=297')
         self.assertEqual(status, 200)

@@ -119,7 +119,7 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get('Origin')
         return host in hosts and (origin is None or origin == 'http://' + host)
 
-    def respond(self, status, data, mime):
+    def respond(self, status, data, mime, headers=None):
         self.send_response(status)
         self.send_header('Content-Type', mime)
         self.send_header('Content-Length', str(len(data)))
@@ -127,6 +127,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Content-Security-Policy', "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
         self.send_header('Referrer-Policy', 'no-referrer')
+        for key,value in (headers or {}).items():self.send_header(key,value)
         self.end_headers()
         self.wfile.write(data)
 
@@ -151,6 +152,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.error(403, 'Nur lokale Aufrufe sind zulässig.')
         parsed = urlsplit(self.path)
+        if parsed.path=='/api/gang-import':return self.do_gang_import(parsed)
         if parsed.path in ('/api/pdf-color-plan','/api/pdf-color-apply','/api/bleed-plan','/api/bleed-preview','/api/bleed-apply','/api/impose-plan','/api/impose-preview','/api/impose-apply'):
             return self.do_pdf_transform(parsed)
         if parsed.path in ('/api/icc/import','/api/color/convert'):
@@ -264,11 +266,41 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             SLOTS.release()
 
+    def do_gang_import(self,parsed):
+        if self.headers.get('Content-Type')!='application/octet-stream' or self.headers.get('Transfer-Encoding'):return self.error(415,'PDF-Paket erforderlich.')
+        try:
+            size=int(self.headers.get('Content-Length','0'));params=parse_qs(parsed.query,max_num_fields=2,strict_parsing=True)
+            if set(params)!={'sizes','approve'} or params['approve']!=['1'] or len(params['sizes'])!=1:raise ValueError()
+            sizes=json.loads(params['sizes'][0])
+            if not isinstance(sizes,list) or not 2<=len(sizes)<=24 or any(type(n) is not int or n<=0 for n in sizes) or sum(sizes)!=size:raise ValueError()
+        except (ValueError,TypeError):return self.error(400,'Ungültiges PDF-Paket oder Freigabe fehlt.')
+        if size>MAX_BYTES:return self.error(413,'PDF-Paket überschreitet 100 MiB.')
+        if not SLOTS.acquire(blocking=False):return self.error(503,'Dienst beschäftigt.')
+        try:
+            with tempfile.TemporaryDirectory(prefix='printpilot-gang-import-') as name:
+                directory=Path(name);paths=[]
+                for i,n in enumerate(sizes):
+                    p=directory/f'source-{i}.pdf';paths.append(p)
+                    with p.open('wb') as out:
+                        while n:
+                            chunk=self.rfile.read(min(n,65536))
+                            if not chunk:raise WorkError('Unvollständige PDF.')
+                            out.write(chunk);n-=len(chunk)
+                output=directory/'compiled.pdf';command=[sys.executable,str(ROOT/'gang_import.py'),str(output),*map(str,paths),'--approve']
+                result=subprocess.run(command,capture_output=True,timeout=60)
+                if result.returncode:raise WorkError(result.stderr.decode(errors='replace')[-350:].strip())
+                manifest=json.loads(result.stdout);counts=[m['last_page']-m['first_page']+1 for m in manifest]
+                self.respond(200,output.read_bytes(),'application/pdf',{'X-PrintPilot-Page-Counts':json.dumps(counts,separators=(',',':'))})
+        except WorkError as exc:self.error(422,str(exc))
+        except subprocess.TimeoutExpired:self.error(504,'Zeitlimit bei PDF-Zusammenstellung erreicht.')
+        except (OSError,ValueError):self.error(400,'PDF-Zusammenstellung fehlgeschlagen.')
+        finally:SLOTS.release()
+
     def do_pdf_transform(self,parsed):
         if self.headers.get('Content-Type')!='application/pdf' or self.headers.get('Transfer-Encoding'):return self.error(415,'PDF erforderlich.')
         try:
             size=int(self.headers.get('Content-Length','0'));params=parse_qs(parsed.query,max_num_fields=1,strict_parsing=True)
-            if set(params)!={'request'} or len(params['request'])!=1 or len(params['request'][0])>4096:raise ValueError()
+            if set(params)!={'request'} or len(params['request'])!=1 or len(params['request'][0])>(12000 if parsed.path.startswith('/api/impose-') else 4096):raise ValueError()
             request=json.loads(params['request'][0]);bleed=parsed.path.startswith('/api/bleed-');impose=parsed.path.startswith('/api/impose-');stage=parsed.path.rsplit('-',1)[-1]
             if not isinstance(request,dict) or 'stage' in request:raise ValueError()
             if stage in ('apply','preview') and not isinstance(request.get('token'),str):raise ValueError()

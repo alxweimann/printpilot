@@ -30,6 +30,9 @@ def main():
                 if plan['kind']=='cut_stack':
                     from cutstack import export_map
                     table=root/'cut-stack-map.csv';export_map(plan,table);z.write(table,table.name)
+                elif plan['kind']=='gang':
+                    from gang import export_map
+                    table=root/'gang-runlist.csv';export_map(plan,table);z.write(table,table.name)
         print(json.dumps({'created':True}))
     except (OSError,ValueError,TypeError,KeyError,AttributeError,ArithmeticError,subprocess.TimeoutExpired) as e:parser.exit(2,f'Imposition stopped: {e}\n')
 

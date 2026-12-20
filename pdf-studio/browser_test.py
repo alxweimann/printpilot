@@ -114,6 +114,16 @@ def main():
                 with tab.expect_download(timeout=90000) as downloaded:
                     tab.locator('#imposeApply').click()
                 assert downloaded.value.suggested_filename.endswith('-cut-stack.zip')
+                tab.locator('#imposeMethod').select_option('gang')
+                tab.locator('#imposePlan').click()
+                expect(tab.locator('#imposeSummary')).to_contain_text('200 Exemplare',timeout=20000)
+                expect(tab.locator('#imposeLayout')).to_be_visible()
+                tab.locator('#imposePreview').click()
+                expect(tab.locator('#imposePreviewImage')).to_be_visible(timeout=20000)
+                tab.locator('#imposeApprove').check()
+                with tab.expect_download(timeout=90000) as downloaded:
+                    tab.locator('#imposeApply').click()
+                assert downloaded.value.suggested_filename.endswith('-sammelformen.zip')
                 if os.environ.get('VIEWER_SCREENSHOT'): tab.screenshot(path=os.environ['VIEWER_SCREENSHOT'])
                 assert not errors, errors
                 browser.close()

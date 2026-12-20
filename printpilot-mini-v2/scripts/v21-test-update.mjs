@@ -60,11 +60,12 @@ async function ensureUserGrantsSchema(){
  for(const table of ['test_module_config','test_user_module_grants']){
   const columns=await schemaQuery('PRAGMA table_info('+table+')');
   ensure(columns.length>0,'Missing protected test schema');
-  if(!columns.some(c=>c.name==='periodicals'))await schemaQuery('ALTER TABLE '+table+' ADD COLUMN periodicals INTEGER NOT NULL DEFAULT 0 CHECK(periodicals IN (0,1))');
+  for(const name of ['periodicals','personnel'])if(!columns.some(c=>c.name===name))await schemaQuery('ALTER TABLE '+table+' ADD COLUMN '+name+' INTEGER NOT NULL DEFAULT 0 CHECK('+name+' IN (0,1))');
  }
  await schemaQuery(fs.readFileSync('scripts/v21-test-periodicals.sql','utf8'));
+ await schemaQuery(fs.readFileSync('scripts/v21-test-personnel.sql','utf8'));
  const columns=await schemaQuery('PRAGMA table_info(test_user_module_grants)');
- const names=['email','production','comments','materials','purchases','messenger','periodicals','revision','updated_at','updated_by'];
+ const names=['email','production','comments','materials','purchases','messenger','periodicals','personnel','revision','updated_at','updated_by'];
  ensure(columns.length===names.length&&names.every(name=>columns.some(c=>c.name===name))&&columns[0]?.pk===1,'Test-only grants table columns do not match');
  const q=await schemaQuery('SELECT count(*) AS n FROM test_user_module_grants');
  ensure(Number.isSafeInteger(q[0]?.n)&&q[0].n>=0,'Test-only grants table could not be verified');
@@ -72,7 +73,7 @@ async function ensureUserGrantsSchema(){
 async function smoke(){
  for(let retry=0;retry<6;retry++){
   let ok=true;
-  for(const path of ['/','/preview-21','/settings','/settings/users','/settings/accounts','/materials','/purchases','/messenger','/api/v2/test/modules','/api/v2/test/user-modules','/api/v2/test/accounts','/api/v2/jobs','/api/v2/materials','/api/v2/purchases','/api/v2/messenger','/periodicals','/api/v2/periodicals']){
+  for(const path of ['/','/preview-21','/settings','/settings/users','/settings/accounts','/materials','/purchases','/messenger','/api/v2/test/modules','/api/v2/test/user-modules','/api/v2/test/accounts','/api/v2/jobs','/api/v2/materials','/api/v2/purchases','/api/v2/messenger','/periodicals','/api/v2/periodicals','/personnel','/api/v2/personnel']){
    const res=await fetch('https://'+HOST+path,{redirect:'manual',headers:{'CF-Access-Authenticated-User-Email':'spoof@example.test','CF-Access-Jwt-Assertion':'invalid-test-token'}});
    if(![302,303,307,308,401,403].includes(res.status)){ok=false;break}
    if([302,303,307,308].includes(res.status)){const h=res.headers.get('location');if(!h){ok=false;break}const u=new URL(h,'https://'+HOST);if(u.protocol!=='https:'||!u.hostname.endsWith('.cloudflareaccess.com')){ok=false;break}}

@@ -11,6 +11,7 @@ function setup(){
  sql.exec(readFileSync(new URL('../scripts/v21-test-seed.sql',import.meta.url),'utf8'));
  sql.exec(readFileSync(new URL('../scripts/v21-test-user-modules.sql',import.meta.url),'utf8'));
  sql.exec(readFileSync(new URL('../scripts/v21-test-periodicals.sql',import.meta.url),'utf8'));
+ sql.exec(readFileSync(new URL('../scripts/v21-test-personnel.sql',import.meta.url),'utf8'));
  for(const [role,id] of [['admin','owner'],['admin','admin'],['user','user'],['display','display']])sql.prepare('INSERT INTO users(email,role,initials) VALUES(?,?,?)').run(id+'@example.test',role,id.slice(0,2).toUpperCase()+id.slice(-1).toUpperCase());
  sql.exec("INSERT INTO test_superadmins(email) VALUES('owner@example.test')");
  const db={prepare(source){let args=[];const stmt=sql.prepare(source);return {bind(...values){args=values;return this},async first(){return stmt.get(...args)||null},async all(){return {results:stmt.all(...args)}},async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}}}},async batch(stmts){sql.exec('BEGIN');try{const results=[];for(const stmt of stmts)results.push(await stmt.run());sql.exec('COMMIT');return results}catch(e){sql.exec('ROLLBACK');throw e}}};
@@ -45,7 +46,7 @@ test('only explicit superadmin can view and update module administration, never 
 });
 test('disabling modules blocks UI, API reads and writes; reenable restores untouched data',async()=>{
  const s=setup();try{
- const c=await config(s);assert.deepEqual(c.modules,{production:true,comments:true,materials:true,purchases:true,messenger:false,periodicals:false});
+ const c=await config(s);assert.deepEqual(c.modules,{production:true,comments:true,materials:true,purchases:true,messenger:false,periodicals:false,personnel:false});
  assert.equal((await update(s,{production:false,comments:false,materials:false,purchases:false})).status,200);
  for(const path of ['/preview-21','/classic','/materials','/purchases','/api/v2/jobs','/api/v2/jobs/TEST-001/comments','/api/v2/machines','/api/v2/finishing','/api/v2/materials','/api/v2/purchases','/api/v2/audit']){
   for(const role of ['owner','user','display'])assert.equal((await s.call(path,'GET',undefined,role)).status,403,path);
@@ -102,7 +103,7 @@ test('individual grants default to none, owner inherits global modules and users
   assert.equal((await s.call('/settings/users')).status,200);
   assert.match(await (await s.call('/settings/users')).text(),/Benutzerrechte/);
   assert.equal((await grant(s,'owner',{production:false,comments:false})).status,403);
-  assert.equal((await s.call(usersApi,'PUT',{email:'unknown@example.test',revision:0,modules:{production:true,comments:false,materials:false,purchases:false,messenger:false,periodicals:false}})).status,404);
+  assert.equal((await s.call(usersApi,'PUT',{email:'unknown@example.test',revision:0,modules:{production:true,comments:false,materials:false,purchases:false,messenger:false,periodicals:false,personnel:false}})).status,404);
   assert.equal((await s.call('/api/v2/jobs','GET',undefined,'owner')).status,200);
  }finally{s.sql.close()}
 });
@@ -277,7 +278,7 @@ test('Periodika: global and per-user permission gates, fixed dates, issue except
   assert.equal((await timeline()).length,3);
   assert.equal((await action(7,'end',{endBefore:'2027-01-04'})).status,200);
   assert.equal((await timeline()).length,2);
-  assert.equal((await update(s,{periodicals:false})).status,200);
+  assert.equal((await update(s,{periodicals:false,personnel:false})).status,200);
   assert.equal((await s.call(range)).status,403);
   assert.equal((await update(s,{periodicals:true})).status,200);
   assert.equal((await timeline()).length,2);
@@ -298,5 +299,90 @@ test('Periodika future schedule changes, moved milestones, UI scripts and no alt
    if(p==='/preview-21'){assert.match(h,/showPeriodicals/);assert.match(h,/loadPeriodicalTimeline\(dates\)/);assert.doesNotMatch(h,/>Karten<\/button>/)}
   }
   assert.equal((await s.call('/classic')).status,404);
+ }finally{s.sql.close()}
+});
+
+test('Personnel account balances, holiday/weekend exclusion, approvals, privacy and revision conflicts',async()=>{
+ const s=setup();try{
+  const path='/api/v2/personnel',timeline=path+'/timeline?from=2026-12-21&to=2026-12-31';
+  assert.equal((await s.call(path)).status,403);
+  assert.equal((await update(s,{personnel:true})).status,200);
+  assert.equal((await s.call(path,'GET',undefined,'user')).status,403);
+  assert.equal((await grant(s,'user',{personnel:true,production:true})).status,200);
+  assert.equal((await grant(s,'display',{personnel:true,production:true})).status,200);
+  assert.equal((await grant(s,'admin',{personnel:true})).status,200);
+  const own='user@example.test',other='admin@example.test';
+  const config={action:'account',email:own,revision:0,year:2026,entitlement:40,carryover:4,workdays:[1,2,3,4,5],holidays:['2026-12-25']};
+  const action=(role,revision,action,extra={},email=own)=>s.call(path,'PUT',{email,revision,action,...extra},role);
+  assert.equal((await s.call(path,'PUT',config,'owner',{noHeader:true})).status,415);
+  assert.equal((await s.call(path,'PUT',config,'user')).status,403);
+  assert.equal((await s.call(path,'PUT',config)).status,200);
+  const read=async(role='owner')=>(await (await s.call(path,'GET',undefined,role)).json()).employees;
+  assert.equal((await read('user')).length,1);assert.equal((await read('user'))[0].email,own);
+  assert.equal((await s.call(path,'GET',undefined,'display')).status,403);
+  assert.equal((await s.call('/personnel','GET',undefined,'display')).status,403);
+  const vacation={type:'vacation',from:'2026-12-23',to:'2026-12-28',half:false,approve:false};
+  assert.equal((await action('user',1,'request',vacation,other)).status,403);
+  assert.equal((await action('user',1,'request',{...vacation,approve:true})).status,403);
+  assert.equal((await action('user',1,'request',vacation)).status,200);
+  let emp=(await read()).find(x=>x.email===own),r=emp.requests[0];
+  assert.deepEqual(r.days,['2026-12-23','2026-12-24','2026-12-28']);
+  assert.equal(r.units,6);assert.equal(emp.accounts[0].pending,6);assert.equal(emp.accounts[0].remaining,44);assert.equal(emp.accounts[0].available,38);
+  assert.equal((await (await s.call(timeline,'GET',undefined,'display')).json()).entries.length,0);
+  assert.equal((await action('user',2,'request',vacation)).status,422);
+  assert.equal((await action('user',1,'cancel',{id:r.id})).status,409);
+  assert.equal((await action('user',2,'decide',{id:r.id,status:'approved'})).status,403);
+  assert.equal((await action('owner',2,'decide',{id:r.id,status:'approved'})).status,200);
+  emp=(await read()).find(x=>x.email===own);assert.equal(emp.accounts[0].approved,6);assert.equal(emp.accounts[0].pending,0);assert.equal(emp.accounts[0].remaining,38);
+  assert.equal((await action('user',3,'cancel',{id:r.id})).status,422);
+  const entries=(await (await s.call(timeline,'GET',undefined,'display')).json()).entries;
+  assert.equal(entries.length,3);assert.ok(entries.every(x=>x.type==='vacation'&&!('email'in x)&&!('id'in x)));
+  assert.equal((await action('owner',3,'request',{type:'sick',from:'2026-12-29',to:'2026-12-29',half:true,approve:true})).status,200);
+  const normal=(await (await s.call(timeline,'GET',undefined,'display')).json()).entries;
+  assert.deepEqual(normal.at(-1),{date:'2026-12-29',initials:'USR',type:'absence',half:true});
+  assert.equal((await (await s.call(timeline)).json()).entries.at(-1).type,'sick');
+  assert.equal((await (await s.call(timeline,'GET',undefined,'user')).json()).entries.at(-1).type,'sick');
+  assert.equal((await action('owner',4,'cancel',{id:r.id})).status,200);
+  assert.equal((await read()).find(x=>x.email===own).accounts[0].remaining,44);
+  assert.equal((await update(s,{personnel:false})).status,200);
+  assert.equal((await s.call(path)).status,403);assert.equal((await s.call(timeline)).status,403);
+  assert.equal((await update(s,{personnel:true})).status,200);
+  assert.equal((await read()).find(x=>x.email===own).requests.length,2);
+ }finally{s.sql.close()}
+});
+test('Personnel rejects overspending, weekends, overlapping requests, year boundaries and changed date basis; half days and rejection release balance',async()=>{
+ const s=setup();try{
+  const path='/api/v2/personnel';await update(s,{personnel:true});await grant(s,'user',{personnel:true});
+  const email='user@example.test',a={action:'account',email,revision:0,year:2026,entitlement:2,carryover:0,workdays:[1,2,3,4,5],holidays:['2026-12-25']};
+  assert.equal((await s.call(path,'PUT',a)).status,200);
+  const post=(revision,fields,role='user')=>s.call(path,'PUT',{email,revision,action:'request',type:'vacation',from:'2026-12-21',to:'2026-12-21',half:true,approve:false,...fields},role);
+  assert.equal((await post(1,{from:'2026-12-27',to:'2026-12-27'})).status,422);
+  assert.equal((await post(1,{from:'2026-12-31',to:'2027-01-01',half:false})).status,422);
+  assert.equal((await post(1,{to:'2026-12-22'})).status,422);
+  assert.equal((await post(1,{})).status,200);
+  assert.equal((await post(2,{from:'2026-12-22',to:'2026-12-22',half:false})).status,422);
+  assert.equal((await post(2,{from:'2026-12-22',to:'2026-12-22'})).status,200);
+  assert.equal((await s.call(path,'PUT',{...a,revision:3,entitlement:1})).status,422);
+  assert.equal((await s.call(path,'PUT',{...a,revision:3,workdays:[1,2]})).status,422);
+  const me=(await (await s.call(path,'GET',undefined,'user')).json()).employees[0];
+  assert.equal(me.accounts[0].available,0);
+  assert.equal((await s.call(path,'PUT',{email,revision:3,action:'decide',id:me.requests[0].id,status:'rejected'})).status,200);
+  assert.equal((await post(4,{from:'2026-12-23',to:'2026-12-23'})).status,200);
+  assert.equal((await post(5,{type:'sick'})).status,403);
+ }finally{s.sql.close()}
+});
+test('Personnel timeline works independently and alongside periodicals, validates scripts and does not expose personal UI to display',async()=>{
+ const s=setup();try{
+  await update(s,{personnel:true});
+  for(const periodicals of [false,true]){
+   await update(s,{periodicals});const h=await (await s.call('/preview-21')).text();
+   assert.match(h,/showPersonnel/);assert.match(h,/loadPersonnelTimeline\(dates\)/);assert.match(h,/dataset\.personnelDate=ymd\(date\)/);
+   if(periodicals)assert.match(h,/loadPeriodicalTimeline\(dates\);loadPersonnelTimeline\(dates\)/);
+   for(const script of h.matchAll(/<script>([\s\S]*?)<\/script>/g))assert.doesNotThrow(()=>new Function(script[1]));
+  }
+  const h=await (await s.call('/personnel')).text();for(const script of h.matchAll(/<script>([\s\S]*?)<\/script>/g))assert.doesNotThrow(()=>new Function(script[1]));
+  await grant(s,'display',{personnel:true,production:true});
+  const display=await (await s.call('/preview-21','GET',undefined,'display')).text();assert.match(display,/showPersonnel/);assert.doesNotMatch(display,/href="\/personnel"/);
+  assert.equal((await s.call('/api/v2/personnel/timeline?from=2026-01-01&to=2026-12-31')).status,422);
  }finally{s.sql.close()}
 });

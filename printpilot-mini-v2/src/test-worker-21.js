@@ -1,5 +1,7 @@
 // Isolated 2.1 test entrypoint. NEVER use for production or the public preview.
 import app from './index.js';
+import {personnelApi} from './personnel-api.js';
+import {personnelHtml,personnelTimeline} from './personnel-ui.js';
 import {periodicalsApi} from './periodicals-api.js';
 import {periodicalsHtml,periodicalsTimeline} from './periodicals-ui.js';
 import {accountAdmin} from './test-accounts-api.js';
@@ -19,7 +21,7 @@ const validRow=row=>row&&Number.isSafeInteger(row.revision)&&row.revision>=1&&ke
 const prefix=(path,base)=>path===base||path.startsWith(base+'/');
 function moduleFor(path){
  if(/^\/api\/v2\/jobs\/[^/]+\/comments$/.test(path))return 'comments';
- for(const [key,paths] of Object.entries({production:['/preview-21','/classic','/api/v2/jobs','/api/v2/machines','/api/v2/finishing'],materials:['/materials','/api/v2/materials'],purchases:['/purchases','/api/v2/purchases'],messenger:['/messenger','/api/v2/messenger'],periodicals:['/periodicals','/api/v2/periodicals']}))if(paths.some(base=>prefix(path,base)))return key;
+ for(const [key,paths] of Object.entries({production:['/preview-21','/classic','/api/v2/jobs','/api/v2/machines','/api/v2/finishing'],materials:['/materials','/api/v2/materials'],purchases:['/purchases','/api/v2/purchases'],messenger:['/messenger','/api/v2/messenger'],periodicals:['/periodicals','/api/v2/periodicals'],personnel:['/personnel','/api/v2/personnel']}))if(paths.some(base=>prefix(path,base)))return key;
  return null;
 }
 async function settings(request,db,user,row){
@@ -34,7 +36,7 @@ async function settings(request,db,user,row){
  if(keys.every(k=>data.modules[k]===flags(row)[k]))return reply(snapshot(row));
  const proposed={revision:row.revision+1,modules:data.modules};
  const batch=await db.batch([
-  db.prepare('UPDATE test_module_config SET production=?,comments=?,materials=?,purchases=?,messenger=?,periodicals=?,revision=revision+1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=1 AND revision=?').bind(...keys.map(k=>Number(data.modules[k])),user.email,row.revision),
+  db.prepare('UPDATE test_module_config SET production=?,comments=?,materials=?,purchases=?,messenger=?,periodicals=?,personnel=?,revision=revision+1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=1 AND revision=?').bind(...keys.map(k=>Number(data.modules[k])),user.email,row.revision),
   db.prepare("INSERT INTO audit_log(event_id,actor,action,entity_type,entity_id,before_json,after_json) SELECT ?,?,'module-config-update','module-config','1',?,? WHERE changes()=1").bind(crypto.randomUUID(),user.email,JSON.stringify(snapshot(row)),JSON.stringify(proposed))
  ]);
  if(batch[0].meta?.changes!==1)return failure(409,'Einstellungen wurden zwischenzeitlich geändert');
@@ -44,7 +46,7 @@ async function settings(request,db,user,row){
 const emptyGrants=()=>Object.fromEntries(keys.map(k=>[k,false]));
 const effective=(global,granted,role)=>Object.fromEntries(keys.map(k=>[k,global[k]&&granted[k]&&!(k==='messenger'&&role==='display')]));
 const selectRoster=`SELECT u.email,u.initials,u.role,u.active,EXISTS(SELECT 1 FROM test_superadmins s WHERE s.email=u.email) AS owner,
- g.production,g.comments,g.materials,g.purchases,g.messenger,g.periodicals,g.revision
+ g.production,g.comments,g.materials,g.purchases,g.messenger,g.periodicals,g.personnel,g.revision
  FROM users u LEFT JOIN test_user_module_grants g ON g.email=u.email`;
 function rosterEntry(row,global){
  const owner=row.role==='admin'&&row.owner===1;
@@ -77,8 +79,8 @@ async function userModules(request,db,user,row){
  const eligible="EXISTS(SELECT 1 FROM users u WHERE u.email=? AND u.active=1 AND u.role=? AND NOT EXISTS(SELECT 1 FROM test_superadmins s WHERE s.email=u.email))";
  const values=keys.map(k=>Number(data.modules[k]));
  const write=previous.revision===0?
-  db.prepare('INSERT OR IGNORE INTO test_user_module_grants(email,production,comments,materials,purchases,messenger,periodicals,updated_by) SELECT ?,?,?,?,?,?,?,? WHERE '+eligible).bind(email,...values,user.email,email,target.role):
-  db.prepare('UPDATE test_user_module_grants SET production=?,comments=?,materials=?,purchases=?,messenger=?,periodicals=?,revision=revision+1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE email=? AND revision=? AND '+eligible).bind(...values,user.email,email,previous.revision,email,target.role);
+  db.prepare('INSERT OR IGNORE INTO test_user_module_grants(email,production,comments,materials,purchases,messenger,periodicals,personnel,updated_by) SELECT ?,?,?,?,?,?,?,?,? WHERE '+eligible).bind(email,...values,user.email,email,target.role):
+  db.prepare('UPDATE test_user_module_grants SET production=?,comments=?,materials=?,purchases=?,messenger=?,periodicals=?,personnel=?,revision=revision+1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE email=? AND revision=? AND '+eligible).bind(...values,user.email,email,previous.revision,email,target.role);
  const next={revision:previous.revision+1,modules:data.modules};
  const batch=await db.batch([
   write,
@@ -127,6 +129,8 @@ export default {
     const events=await db.prepare("SELECT event_id,timestamp,actor,action,entity_type,entity_id FROM audit_log WHERE entity_type NOT IN ('module-config','user-module-grant','test-account') ORDER BY timestamp DESC LIMIT 100").all();
     return reply({events:events.results||[]});
    }
+   if(prefix(targetPath,'/api/v2/personnel'))return await personnelApi(target,db,user);
+   if(targetPath==='/personnel')return user.role==='display'?failure(403,'Nur Timeline-Anzeige'):request.method==='GET'?html(personnelHtml()):failure(405,'Methode nicht erlaubt');
    if(prefix(targetPath,'/api/v2/periodicals'))return await periodicalsApi(target,db,user);
    if(targetPath==='/periodicals')return request.method==='GET'?html(periodicalsHtml()):failure(405,'Methode nicht erlaubt');
    if(targetPath==='/classic')return failure(404,'Nur Timeline verfügbar');
@@ -136,7 +140,7 @@ export default {
    const outHeaders=new Headers(response.headers);for(const [k,v] of Object.entries(headers))outHeaders.set(k,v);
    if(response.headers.get('content-type')?.includes('text/html')){
     let content=await response.text();
-    if(targetPath==='/preview-21')content=periodicalsTimeline(content,active.periodicals);
+    if(targetPath==='/preview-21')content=personnelTimeline(periodicalsTimeline(content,active.periodicals),active.personnel,user.role!=='display');
     content=content.replace(/<a\b[^>]*\bhref="([^"]+)"[^>]*>[\s\S]*?<\/a>/gi,(link,href)=>{const k=moduleFor(href);return k&&(!active[k]||(k==='messenger'&&user.role==='display'))?'':link;});
     if(!active.comments)content=content.replace('body.append(commentsPanel(j));','/* Auftragskommentare deaktiviert. */').replace('</head>','<style>.comments-panel{display:none!important}</style></head>');
     const banner='<div style="background:#1c2a3d;color:#c5d5e9;padding:6px 14px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;font:12px/1.6 system-ui,sans-serif"><span>PRINTPILOT · 2.1 TEST · Musterdaten</span><a style="color:#add0ff" href="/">Start</a>'+(user.superadmin?'<a style="color:#a6e7d4;font-weight:700" href="/settings">Modulverwaltung · SUPERADMIN</a>':'')+'</div>';

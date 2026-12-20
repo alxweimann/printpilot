@@ -64,3 +64,29 @@ zwei Aufträge und einzelne PDF-Unterprozesse auf 30 Sekunden. Das ist noch kein
 Produktivserver oder Sandbox für unvertrauenswürdige PDFs. Container-Isolation,
 Speicherlimits, zuverlässige Job-Warteschlange, Authentifizierung und persistente
 Dateiverwaltung folgen separat. Nicht per Tunnel oder Portfreigabe veröffentlichen.
+
+## Phase 2: Teil-Preflight für Offset und Digitaldruck
+
+    python cli.py beispiel.pdf --profile offset --target-mm 210 297
+    python cli.py beispiel.pdf --profile digital
+
+Im Viewer kann das Prüfprofil ausgewählt werden. Startwerte (betriebliche
+Vorschläge, keine PDF/X- oder Ghent-Normgrenzen): Offset 300 ppi, Digital 250 ppi,
+1-Bit-Graubilder/Bildmasken 600 ppi, Beschnittrahmen jeweils 3 mm. RGB im Offset
+wird als Warnung, im Digitaldruck als Info gemeldet. Später werden die Profile
+benutzerdefiniert und maschinen-/papierbezogen konfigurierbar.
+
+Der Scanner untersucht verwendete Farboperatoren, Schriftressourcen und
+Bild-XObjects (inklusive rekursiver Form-XObjects sowie CTM/UserUnit). PPI-Werte
+sind entlang der Bildachsen berechnet; das ist keine vollständige RIP-Analyse.
+Er meldet erkannte Sonderfarben, RGB, fehlende Schriftdateiverweise, niedrige
+Auflösung, Transparenz-/Überdruckzustände und vorhandene Output Intents.
+Ein eingebetteter Schriftdateiverweis bzw. ICC-Profilverweis beweist noch keine
+Gültigkeit der jeweiligen Datei. Unbenutzte Ressourcen sind keine Befunde.
+
+**Keine Druckfreigabe:** komplexe Patterns, Shadings, Inline-Bilder, Annotations-
+und Maskeninhalte werden noch nicht vollständig analysiert. Schriftprogramme,
+Glyphen, ICC-Profile, tatsächliche Überdruckwirkung und Transparenzverrechnung
+werden nicht validiert. PDF/X-Konformität, Gesamtfarbauftrag und echter
+Bildbeschnitt sind ausdrücklich `not_checked`. Prüfresultate enthalten getrennte
+Coverage- und Fehler-/Warnungsfelder. Keine Dateiänderung.

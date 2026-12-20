@@ -66,6 +66,14 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(headers['Content-Type'], 'image/png')
         self.assertTrue(body.startswith(b'\x89PNG\r\n\x1a\n'))
 
+    def test_preflight_endpoint(self):
+        status, body, _ = self.post('/api/inspect?profile=offset&width=210&height=297')
+        self.assertEqual(status, 200)
+        report = json.loads(body)
+        self.assertEqual(report['preflight']['profile'], 'offset')
+        self.assertEqual(report['preflight']['checks']['ink_coverage']['coverage'], 'not_checked')
+        self.assertEqual(self.post('/api/inspect?profile=unknown')[0], 400)
+
     def test_invalid_page(self):
         self.assertEqual(self.post('/api/preview?page=3')[0], 422)
 

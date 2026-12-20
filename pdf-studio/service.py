@@ -21,10 +21,12 @@ class WorkError(Exception):
     pass
 
 
-def run_inspection(path, target=None):
+def run_inspection(path, target=None, profile=None):
     command = [sys.executable, str(ROOT / 'cli.py'), str(path)]
     if target:
         command.extend(['--target-mm', *target])
+    if profile:
+        command.extend(["--profile", profile])
     result = subprocess.run(command, capture_output=True, timeout=30)
     if result.returncode not in (0, 1):
         raise WorkError('PDF konnte nicht gelesen werden.')
@@ -112,6 +114,9 @@ class Handler(BaseHTTPRequestHandler):
             if any(len(values) != 1 for values in params.values()):
                 raise ValueError()
             if parsed.path == '/api/inspect':
+                profile = params.pop('profile', [None])[0]
+                if profile not in (None, 'offset', 'digital'):
+                    raise ValueError()
                 if set(params) not in (set(), {'width', 'height'}):
                     raise ValueError()
                 target = [params[k][0] for k in ('width', 'height')] if params else None
@@ -122,6 +127,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError()
                 page = int(params['page'][0])
                 target = None
+                profile = None
         except (ValueError, InvalidOperation):
             return self.error(400, 'Ungültige Prüfparameter.')
         if not SLOTS.acquire(blocking=False):
@@ -138,7 +144,7 @@ class Handler(BaseHTTPRequestHandler):
                             raise WorkError('Unvollständige PDF-Datei.')
                         out.write(chunk)
                         remaining -= len(chunk)
-                report = run_inspection(path, target)
+                report = run_inspection(path, target, profile)
                 if parsed.path == '/api/inspect':
                     self.respond(200, json.dumps(report).encode(), 'application/json; charset=utf-8')
                 else:

@@ -116,7 +116,7 @@ def inspect_page(page, number, target_mm=None, tolerance_mm="0.25"):
     return output
 
 
-def inspect_pdf(path, target_mm=None, tolerance_mm="0.25"):
+def inspect_pdf(path, target_mm=None, tolerance_mm="0.25", profile=None):
     path = Path(path)
     if not path.is_file() or path.stat().st_size > MAX_BYTES:
         raise ValueError("PDF missing or exceeds size limit")
@@ -140,6 +140,11 @@ def inspect_pdf(path, target_mm=None, tolerance_mm="0.25"):
             except (ValueError, TypeError, ArithmeticError, PdfReadError) as exc:
                 pages.append({"page": number, "issues": ["INVALID_PAGE_GEOMETRY"],
                               "detail": str(exc), "trim_plan": None})
-        return {"schema_version": 1, "pdf_version": reader.pdf_header,
-                "page_count": count, "pages": pages,
-                "scope": "geometry_only", "production_approved": False}
+        report = {"schema_version": 1, "pdf_version": reader.pdf_header,
+                  "page_count": count, "pages": pages,
+                  "scope": "geometry_only", "production_approved": False}
+        if profile is not None:
+            from preflight import run_preflight
+            report["preflight"] = run_preflight(reader, pages, profile)
+            report["scope"] = "partial_preflight"
+        return report

@@ -40,6 +40,7 @@ CREATE TABLE test_module_config (
  periodicals INTEGER NOT NULL DEFAULT 0 CHECK(periodicals IN (0,1)),
  personnel INTEGER NOT NULL DEFAULT 0 CHECK(personnel IN (0,1)),
  adressmanager INTEGER NOT NULL DEFAULT 0 CHECK(adressmanager IN (0,1)),
+ toolsammlung INTEGER NOT NULL DEFAULT 0 CHECK(toolsammlung IN (0,1)),
  revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>=1),
  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  updated_by TEXT NOT NULL DEFAULT 'test-seed@example.test',

@@ -14,10 +14,11 @@ function setup(){
  sql.exec(readFileSync(new URL('../scripts/v21-test-personnel.sql',import.meta.url),'utf8'));
  sql.exec(readFileSync(new URL('../scripts/v21-test-comment-reads.sql',import.meta.url),'utf8'));
  sql.exec(readFileSync(new URL('../scripts/v21-test-machine-planning.sql',import.meta.url),'utf8'));
+ sql.exec(readFileSync(new URL('../scripts/v21-test-tools.sql',import.meta.url),'utf8'));
  for(const [role,id] of [['admin','owner'],['admin','admin'],['user','user'],['display','display']])sql.prepare('INSERT INTO users(email,role,initials) VALUES(?,?,?)').run(id+'@example.test',role,id.slice(0,2).toUpperCase()+id.slice(-1).toUpperCase());
  sql.exec("INSERT INTO test_superadmins(email) VALUES('owner@example.test')");
  const db={prepare(source){let args=[];const stmt=sql.prepare(source);return {bind(...values){args=values;return this},async first(){return stmt.get(...args)||null},async all(){return {results:stmt.all(...args)}},async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}}}},async batch(stmts){sql.exec('BEGIN');try{const results=[];for(const stmt of stmts)results.push(await stmt.run());sql.exec('COMMIT');return results}catch(e){sql.exec('ROLLBACK');throw e}}};
- const call=(path='/',method='GET',data,role='owner',opts={})=>worker.fetch(new Request('https://'+(opts.host??TEST_HOST)+path,{method,headers:{'CF-Access-Authenticated-User-Email':'owner@example.test',...(method==='GET'?{}:{'content-type':'application/json',...(opts.noHeader?{}:{'X-Requested-With':'PrintPilotMini'})})},body:data===undefined?undefined:JSON.stringify(data)}),{DB:db,PRINTPILOT_TEST_ENV:opts.marker??TEST_MARKER,...(opts.assets?{ADRESSMANAGER_ASSETS:opts.assets}:{})},role?{access:{getIdentity:async()=>({email:role+'@example.test'})}}:{});
+ const call=(path='/',method='GET',data,role='owner',opts={})=>worker.fetch(new Request('https://'+(opts.host??TEST_HOST)+path,{method,headers:{'CF-Access-Authenticated-User-Email':'owner@example.test',...(method==='GET'?{}:{'content-type':opts.binary?'application/octet-stream':'application/json',...(opts.noHeader?{}:{'X-Requested-With':'PrintPilotMini'})})},body:data===undefined?undefined:opts.binary?data:JSON.stringify(data)}),{DB:db,PRINTPILOT_TEST_ENV:opts.marker??TEST_MARKER,...(opts.assets?{ADRESSMANAGER_ASSETS:opts.assets}:{})},role?{access:{getIdentity:async()=>({email:role+'@example.test'})}}:{});
  return {sql,call};
 }
 async function config(s){const r=await s.call(api);assert.equal(r.status,200);return r.json();}
@@ -48,7 +49,7 @@ test('only explicit superadmin can view and update module administration, never 
 });
 test('disabling modules blocks UI, API reads and writes; reenable restores untouched data',async()=>{
  const s=setup();try{
- const c=await config(s);assert.deepEqual(c.modules,{production:true,comments:true,materials:true,purchases:true,messenger:false,periodicals:false,personnel:false,adressmanager:false});
+ const c=await config(s);assert.deepEqual(c.modules,{production:true,comments:true,materials:true,purchases:true,messenger:false,periodicals:false,personnel:false,adressmanager:false,toolsammlung:false});
  assert.equal((await update(s,{production:false,comments:false,materials:false,purchases:false})).status,200);
  for(const path of ['/preview-21','/classic','/materials','/purchases','/api/v2/jobs','/api/v2/jobs/TEST-001/comments','/api/v2/machines','/api/v2/finishing','/api/v2/materials','/api/v2/purchases','/api/v2/audit']){
   for(const role of ['owner','user','display'])assert.equal((await s.call(path,'GET',undefined,role)).status,403,path);
@@ -105,7 +106,7 @@ test('individual grants default to none, owner inherits global modules and users
   assert.equal((await s.call('/settings/users')).status,200);
   assert.match(await (await s.call('/settings/users')).text(),/Benutzerrechte/);
   assert.equal((await grant(s,'owner',{production:false,comments:false})).status,403);
-  assert.equal((await s.call(usersApi,'PUT',{email:'unknown@example.test',revision:0,modules:{production:true,comments:false,materials:false,purchases:false,messenger:false,periodicals:false,personnel:false,adressmanager:false}})).status,404);
+  assert.equal((await s.call(usersApi,'PUT',{email:'unknown@example.test',revision:0,modules:{production:true,comments:false,materials:false,purchases:false,messenger:false,periodicals:false,personnel:false,adressmanager:false,toolsammlung:false}})).status,404);
   assert.equal((await s.call('/api/v2/jobs','GET',undefined,'owner')).status,200);
  }finally{s.sql.close()}
 });
@@ -280,7 +281,7 @@ test('Periodika: global and per-user permission gates, fixed dates, issue except
   assert.equal((await timeline()).length,3);
   assert.equal((await action(7,'end',{endBefore:'2027-01-04'})).status,200);
   assert.equal((await timeline()).length,2);
-  assert.equal((await update(s,{periodicals:false,personnel:false,adressmanager:false})).status,200);
+  assert.equal((await update(s,{periodicals:false,personnel:false,adressmanager:false,toolsammlung:false})).status,200);
   assert.equal((await s.call(range)).status,403);
   assert.equal((await update(s,{periodicals:true})).status,200);
   assert.equal((await timeline()).length,2);
@@ -494,7 +495,7 @@ test('AdressManager has independent global and personal permissions, protected a
   assert.equal((await s.call('/adressmanager/assets/source.map','GET',undefined,'user',{assets})).status,404);
   assert.equal((await s.call('/api/v2/adressmanager/upload','POST',{secret:'fiction'},'user',{assets})).status,405);
   assert.equal((await s.call('/adressmanager/','GET',undefined,'user')).status,503);
-  assert.equal((await update(s,{adressmanager:false})).status,200);
+  assert.equal((await update(s,{adressmanager:false,toolsammlung:false})).status,200);
   assert.equal((await s.call('/api/v2/adressmanager/access','GET',undefined,'user',{assets})).status,403);
   assert.equal((await s.call('/adressmanager/locked','GET',undefined,'user')).status,200);
  }finally{s.sql.close()}
@@ -510,5 +511,61 @@ test('AdressManager grant is cleared on DISPLAY role downgrade and not restored 
   assert.equal((await getUsers(s)).users.find(x=>x.email===u.email).modules.adressmanager,false);
   u=await get();assert.equal((await s.call(accountsApi,'PUT',{email:u.email,initials:u.initials,role:'user',active:true,revision:u.revision})).status,200);
   assert.equal((await s.call('/api/v2/adressmanager/access','GET',undefined,'user')).status,403);
+ }finally{s.sql.close()}
+});
+
+test('Toolsammlung protects catalog, downloads and installation; role downgrade revokes access',async()=>{
+ const s=setup();try{
+  const path='/toolsammlung/',download='/toolsammlung/download/qr',install='/toolsammlung/install/qr';
+  for(const p of [path,download,install])assert.equal((await s.call(p)).status,403);
+  assert.equal((await update(s,{toolsammlung:true})).status,200);
+  assert.equal((await grant(s,'display',{toolsammlung:true})).status,422);
+  assert.equal((await grant(s,'user',{production:true,toolsammlung:true})).status,200);
+  for(const role of ['admin','display',null,'unknown'])for(const p of [path,download,install])assert.equal((await s.call(p,'GET',undefined,role)).status,403);
+  const ownerPage=await s.call(path),ownerHtml=await ownerPage.text();
+  assert.equal(ownerPage.headers.get('cache-control'),'no-store');assert.match(ownerHtml,/Originalskripte installieren/);assert.match(ownerHtml,/QR-Generator/);assert.match(ownerHtml,/Nicht produktionsfreigegeben/);
+  const page=await (await s.call(path,'GET',undefined,'user')).text();assert.doesNotMatch(page,/Originalskripte installieren/);assert.match(page,/Noch nicht installiert/);
+  for(const script of ownerHtml.matchAll(/<script>([\s\S]*?)<\/script>/g))assert.doesNotThrow(()=>new Function(script[1]));
+  assert.match(await (await s.call('/preview-21','GET',undefined,'user')).text(),/href="\/toolsammlung\/"/);
+  assert.doesNotMatch(await (await s.call('/','GET',undefined,'display')).text(),/href="\/toolsammlung\/"/);
+  assert.equal((await s.call(download,'GET',undefined,'user')).status,404);
+  assert.equal((await s.call('/toolsammlung/download/unknown','GET',undefined,'user')).status,404);
+  assert.equal((await s.call(download+'?x=1','GET',undefined,'user')).status,404);
+  assert.equal((await s.call(download,'POST',{},'user')).status,405);
+  assert.equal((await s.call(install,'PUT',new Uint8Array(1),'user',{binary:true})).status,403);
+  assert.equal((await s.call(install,'PUT',new Uint8Array(1),'owner',{binary:true,noHeader:true})).status,415);
+  assert.equal((await s.call(install,'PUT',new Uint8Array(46324),'owner',{binary:true})).status,422);
+  assert.equal(s.sql.prepare('SELECT count(*) n FROM test_tools_files').get().n,0);
+  const accountsApi='/api/v2/test/accounts';
+  const get=async()=> (await (await s.call(accountsApi)).json()).users.find(x=>x.email==='user@example.test');
+  let u=await get();
+  assert.equal((await s.call(accountsApi,'PUT',{email:u.email,initials:u.initials,role:'display',active:true,revision:u.revision})).status,200);
+  assert.equal((await getUsers(s)).users.find(x=>x.email===u.email).modules.toolsammlung,false);
+  u=await get();assert.equal((await s.call(accountsApi,'PUT',{email:u.email,initials:u.initials,role:'user',active:true,revision:u.revision})).status,200);
+  assert.equal((await s.call(path,'GET',undefined,'user')).status,403);
+  assert.equal((await update(s,{toolsammlung:false})).status,200);
+  assert.equal((await s.call(path)).status,403);
+ }finally{s.sql.close()}
+});
+
+test('Original JSX installation and bytes round-trip (private local fixture only)',{skip:!process.env.PP_TOOLS_ORIGINALS},async()=>{
+ const {catalog}=await import('../src/tools-catalog-21.js');
+ const s=setup();try{
+  assert.equal((await update(s,{toolsammlung:true})).status,200);
+  assert.equal((await grant(s,'user',{toolsammlung:true})).status,200);
+  for(const tool of catalog){
+   const b=readFileSync(process.env.PP_TOOLS_ORIGINALS+'/'+tool.filename);
+   assert.equal((await s.call('/toolsammlung/install/'+tool.id,'PUT',b,'owner',{binary:true})).status,204,tool.id);
+   const r=await s.call('/toolsammlung/download/'+tool.id,'GET',undefined,'user');
+   assert.equal(r.status,200);assert.equal(r.headers.get('content-disposition'),'attachment; filename="'+tool.filename+'"');
+   assert.equal(r.headers.get('cache-control'),'no-store');assert.deepEqual(Buffer.from(await r.arrayBuffer()),b);
+  }
+  assert.equal(s.sql.prepare('SELECT count(*) n FROM test_tools_files').get().n,catalog.length);
+  const page=await (await s.call('/toolsammlung/','GET',undefined,'user')).text();
+  assert.equal((page.match(/class="download"/g)||[]).length,catalog.length);
+  s.sql.prepare("UPDATE test_tools_files SET content_base64='YQ==' WHERE id='qr'").run();
+  assert.equal((await s.call('/toolsammlung/download/qr','GET',undefined,'user')).status,503);
+  assert.equal((await update(s,{toolsammlung:false})).status,200);
+  assert.equal((await s.call('/toolsammlung/download/blank','GET',undefined,'user')).status,403);
  }finally{s.sql.close()}
 });

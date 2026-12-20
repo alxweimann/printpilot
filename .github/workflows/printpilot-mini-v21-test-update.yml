@@ -34,5 +34,5 @@ jobs:
         run: npm test
       - name: Install Wrangler
         run: npm install --no-save --no-package-lock wrangler@4
-      - name: Deploy verified protected 2.1 worker with AdressManager
+      - name: Deploy verified protected 2.1 worker with AdressManager and private Toolsammlung
         run: node scripts/v21-test-update.mjs

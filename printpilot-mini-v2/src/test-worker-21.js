@@ -1,5 +1,6 @@
 // Isolated 2.1 test entrypoint. NEVER use for production or the public preview.
 import app from './index.js';
+import {serveTools} from './toolsammlung-21.js';
 import {serveAdressManager} from './adressmanager-21.js';
 import {makeMatrixTestRuntime} from '../matrix/test-runtime.mjs';
 import {compactTimelineNavigation} from './compact-navigation-21.js';
@@ -28,7 +29,7 @@ const validRow=row=>row&&Number.isSafeInteger(row.revision)&&row.revision>=1&&ke
 const prefix=(path,base)=>path===base||path.startsWith(base+'/');
 function moduleFor(path){
  if(path==='/api/v2/comment-unread'||/^\/api\/v2\/jobs\/[^/]+\/comments(?:\/read)?$/.test(path))return 'comments';
- for(const [key,paths] of Object.entries({production:['/preview-21','/classic','/api/v2/jobs','/api/v2/machines','/api/v2/machine-planning','/api/v2/finishing'],materials:['/materials','/api/v2/materials'],purchases:['/purchases','/api/v2/purchases'],messenger:['/messenger','/api/v2/messenger'],periodicals:['/periodicals','/api/v2/periodicals'],personnel:['/personnel','/api/v2/personnel'],adressmanager:['/adressmanager','/api/v2/adressmanager']}))if(paths.some(base=>prefix(path,base)))return key;
+ for(const [key,paths] of Object.entries({production:['/preview-21','/classic','/api/v2/jobs','/api/v2/machines','/api/v2/machine-planning','/api/v2/finishing'],materials:['/materials','/api/v2/materials'],purchases:['/purchases','/api/v2/purchases'],messenger:['/messenger','/api/v2/messenger'],periodicals:['/periodicals','/api/v2/periodicals'],personnel:['/personnel','/api/v2/personnel'],adressmanager:['/adressmanager','/api/v2/adressmanager'],toolsammlung:['/toolsammlung']}))if(paths.some(base=>prefix(path,base)))return key;
  return null;
 }
 async function settings(request,db,user,row){
@@ -43,7 +44,7 @@ async function settings(request,db,user,row){
  if(keys.every(k=>data.modules[k]===flags(row)[k]))return reply(snapshot(row));
  const proposed={revision:row.revision+1,modules:data.modules};
  const batch=await db.batch([
-  db.prepare('UPDATE test_module_config SET production=?,comments=?,materials=?,purchases=?,messenger=?,periodicals=?,personnel=?,adressmanager=?,revision=revision+1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=1 AND revision=?').bind(...keys.map(k=>Number(data.modules[k])),user.email,row.revision),
+  db.prepare('UPDATE test_module_config SET production=?,comments=?,materials=?,purchases=?,messenger=?,periodicals=?,personnel=?,adressmanager=?,toolsammlung=?,revision=revision+1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=1 AND revision=?').bind(...keys.map(k=>Number(data.modules[k])),user.email,row.revision),
   db.prepare("INSERT INTO audit_log(event_id,actor,action,entity_type,entity_id,before_json,after_json) SELECT ?,?,'module-config-update','module-config','1',?,? WHERE changes()=1").bind(crypto.randomUUID(),user.email,JSON.stringify(snapshot(row)),JSON.stringify(proposed))
  ]);
  if(batch[0].meta?.changes!==1)return failure(409,'Einstellungen wurden zwischenzeitlich geändert');
@@ -51,9 +52,9 @@ async function settings(request,db,user,row){
 }
 // The global configuration is the upper bound. Only SUPERADMIN inherits it.
 const emptyGrants=()=>Object.fromEntries(keys.map(k=>[k,false]));
-const effective=(global,granted,role)=>Object.fromEntries(keys.map(k=>[k,global[k]&&granted[k]&&!(['messenger','adressmanager'].includes(k)&&role==='display')]));
+const effective=(global,granted,role)=>Object.fromEntries(keys.map(k=>[k,global[k]&&granted[k]&&!(['messenger','adressmanager','toolsammlung'].includes(k)&&role==='display')]));
 const selectRoster=`SELECT u.email,u.initials,u.role,u.active,EXISTS(SELECT 1 FROM test_superadmins s WHERE s.email=u.email) AS owner,
- g.production,g.comments,g.materials,g.purchases,g.messenger,g.periodicals,g.personnel,g.adressmanager,g.revision
+ g.production,g.comments,g.materials,g.purchases,g.messenger,g.periodicals,g.personnel,g.adressmanager,g.toolsammlung,g.revision
  FROM users u LEFT JOIN test_user_module_grants g ON g.email=u.email`;
 function rosterEntry(row,global){
  const owner=row.role==='admin'&&row.owner===1;
@@ -79,15 +80,15 @@ async function userModules(request,db,user,row){
  if(!target)return failure(404,'Benutzer nicht vorhanden');
  if(target.owner===1)return failure(403,'SUPERADMIN erbt stets alle global freigeschalteten Module');
  if(target.active!==1)return failure(409,'Inaktiver Benutzer');
- if(target.role==='display'&&(data.modules.messenger||data.modules.adressmanager))return failure(422,'DISPLAY darf Messenger und AdressManager nicht verwenden');
+ if(target.role==='display'&&(data.modules.messenger||data.modules.adressmanager||data.modules.toolsammlung))return failure(422,'DISPLAY darf Messenger, AdressManager und Toolsammlung nicht verwenden');
  const previous=rosterEntry(target,global);
  if(data.revision!==previous.revision)return failure(409,'Benutzerrechte wurden zwischenzeitlich geändert');
  if(keys.every(k=>data.modules[k]===previous.modules[k]))return reply(await roster(db,global));
  const eligible="EXISTS(SELECT 1 FROM users u WHERE u.email=? AND u.active=1 AND u.role=? AND NOT EXISTS(SELECT 1 FROM test_superadmins s WHERE s.email=u.email))";
  const values=keys.map(k=>Number(data.modules[k]));
  const write=previous.revision===0?
-  db.prepare('INSERT OR IGNORE INTO test_user_module_grants(email,production,comments,materials,purchases,messenger,periodicals,personnel,adressmanager,updated_by) SELECT ?,?,?,?,?,?,?,?,?,? WHERE '+eligible).bind(email,...values,user.email,email,target.role):
-  db.prepare('UPDATE test_user_module_grants SET production=?,comments=?,materials=?,purchases=?,messenger=?,periodicals=?,personnel=?,adressmanager=?,revision=revision+1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE email=? AND revision=? AND '+eligible).bind(...values,user.email,email,previous.revision,email,target.role);
+  db.prepare('INSERT OR IGNORE INTO test_user_module_grants(email,production,comments,materials,purchases,messenger,periodicals,personnel,adressmanager,toolsammlung,updated_by) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE '+eligible).bind(email,...values,user.email,email,target.role):
+  db.prepare('UPDATE test_user_module_grants SET production=?,comments=?,materials=?,purchases=?,messenger=?,periodicals=?,personnel=?,adressmanager=?,toolsammlung=?,revision=revision+1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE email=? AND revision=? AND '+eligible).bind(...values,user.email,email,previous.revision,email,target.role);
  const next={revision:previous.revision+1,modules:data.modules};
  const batch=await db.batch([
   write,
@@ -139,6 +140,10 @@ export default {
    const grant=user.superadmin?null:await db.prepare('SELECT * FROM test_user_module_grants WHERE email=?').bind(email).first();
    if(grant&&!validRow(grant))return failure(503,'Benutzerrechte nicht bestätigt');
    const active=user.superadmin?global:effective(global,grant?flags(grant):emptyGrants(),user.role);
+   if(prefix(path,'/toolsammlung')){
+    if(!active.toolsammlung||user.role==='display')return failure(403,'Toolsammlung nicht freigeschaltet');
+    return await serveTools(request,db,user);
+   }
    if(path==='/adressmanager/locked')return await serveAdressManager(request,env);
    if(prefix(path,'/adressmanager')||prefix(path,'/api/v2/adressmanager')){
     if(!active.adressmanager||user.role==='display')return failure(403,'AdressManager nicht freigeschaltet');
@@ -189,7 +194,8 @@ export default {
     let content=await response.text();
     if(targetPath==='/preview-21')content=machineTimeline(orderManagementTimeline(personnelTimeline(periodicalsTimeline(content,active.periodicals),active.personnel,user.role!=='display'),user.role,active.comments),user.role);
     if(targetPath==='/preview-21'&&active.adressmanager&&user.role!=='display')content=content.replace('</div></div>\n<div class="notice"','<a class="btn material-link" href="/adressmanager/">AdressManager</a></div></div>\n<div class="notice"');
-    content=content.replace(/<a\b[^>]*\bhref="([^"]+)"[^>]*>[\s\S]*?<\/a>/gi,(link,href)=>{const k=moduleFor(href);return k&&(!active[k]||(['messenger','adressmanager'].includes(k)&&user.role==='display'))?'':link;});
+    if(targetPath==='/preview-21'&&active.toolsammlung&&user.role!=='display')content=content.replace('</div></div>\n<div class="notice"','<a class="btn material-link" href="/toolsammlung/">Toolsammlung</a></div></div>\n<div class="notice"');
+    content=content.replace(/<a\b[^>]*\bhref="([^"]+)"[^>]*>[\s\S]*?<\/a>/gi,(link,href)=>{const k=moduleFor(href);return k&&(!active[k]||(['messenger','adressmanager','toolsammlung'].includes(k)&&user.role==='display'))?'':link;});
     if(!active.comments)content=content.replace('body.append(commentsPanel(j));','/* Auftragskommentare deaktiviert. */').replace('</head>','<style>.comments-panel{display:none!important}</style></head>');
     const banner='<div style="background:#1c2a3d;color:#c5d5e9;padding:6px 14px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;font:12px/1.6 system-ui,sans-serif"><span>PRINTPILOT · 2.1 TEST · Musterdaten</span><a style="color:#add0ff" href="/">Start</a>'+(user.superadmin?'<a style="color:#a6e7d4;font-weight:700" href="/settings">Modulverwaltung · SUPERADMIN</a>':'')+'</div>';
     if(targetPath==='/preview-21')content=compactTimelineNavigation(content,user.superadmin);

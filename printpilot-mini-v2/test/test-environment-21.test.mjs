@@ -12,6 +12,7 @@ function setup(){
  sql.exec(readFileSync(new URL('../scripts/v21-test-user-modules.sql',import.meta.url),'utf8'));
  sql.exec(readFileSync(new URL('../scripts/v21-test-periodicals.sql',import.meta.url),'utf8'));
  sql.exec(readFileSync(new URL('../scripts/v21-test-personnel.sql',import.meta.url),'utf8'));
+ sql.exec(readFileSync(new URL('../scripts/v21-test-comment-reads.sql',import.meta.url),'utf8'));
  for(const [role,id] of [['admin','owner'],['admin','admin'],['user','user'],['display','display']])sql.prepare('INSERT INTO users(email,role,initials) VALUES(?,?,?)').run(id+'@example.test',role,id.slice(0,2).toUpperCase()+id.slice(-1).toUpperCase());
  sql.exec("INSERT INTO test_superadmins(email) VALUES('owner@example.test')");
  const db={prepare(source){let args=[];const stmt=sql.prepare(source);return {bind(...values){args=values;return this},async first(){return stmt.get(...args)||null},async all(){return {results:stmt.all(...args)}},async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}}}},async batch(stmts){sql.exec('BEGIN');try{const results=[];for(const stmt of stmts)results.push(await stmt.run());sql.exec('COMMIT');return results}catch(e){sql.exec('ROLLBACK');throw e}}};
@@ -396,5 +397,32 @@ test('Personnel forms use equal-width bottom-aligned controls and responsive acc
   assert.match(html,/\.row>\*\{min-width:0;width:100%;margin:0\}/);
   assert.match(html,/@media\(max-width:480px\)\{[^}]*\}\.stats\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
   assert.match(html,/@media\(max-width:350px\)\{\.row\{grid-template-columns:minmax\(0,1fr\)/);
+ }finally{s.sql.close()}
+});
+test('2.1 order management and per-account unread receipts: exact IDs, own exclusion, rights, no unseen mark',async()=>{
+ const s=setup();try{
+ await grant(s,'user',{production:true,comments:true});
+ await grant(s,'admin',{production:true,comments:true});
+ await grant(s,'display',{production:true,comments:true});
+ const job={id:'READS-1',customer:'Test',product:'Flyer',quantity:'600',date:'2026-12-22',status:'Freigegeben',steps:['Schneiden'],machine:'Xerox Iridesse',hint:'Hinweis',dueDate:'2026-12-23'};
+ const created=await s.call('/api/v2/jobs','POST',job);assert.equal(created.status,201);
+ const j=(await created.json()).job;
+ assert.equal((await s.call('/api/v2/jobs','POST',{...job,id:'READS-2'},'user')).status,403);
+ assert.equal((await s.call('/api/v2/jobs/READS-1','PUT',{...j,steps:['Falzen']},'owner')).status,409);
+ assert.equal((await s.call('/api/v2/jobs/READS-1','PUT',{...j,customer:'Neu',steps:['Schneiden','Falzen']},'owner')).status,200);
+ const post=async(role,message)=>{const r=await s.call('/api/v2/jobs/READS-1/comments','POST',{message},role);assert.equal(r.status,201);return (await r.json()).comment.id};
+ const a=await post('owner','Erster Hinweis'),b=await post('user','Zweiter Hinweis');
+ const count=async role=>{const r=await s.call('/api/v2/comment-unread','GET',undefined,role);assert.equal(r.status,200);return (await r.json()).unread.find(x=>x.job_id==='READS-1')?.count||0};
+ assert.equal(await count('owner'),1);assert.equal(await count('user'),1);assert.equal(await count('admin'),2);
+ const path='/api/v2/jobs/READS-1/comments/read';assert.equal((await s.call(path,'POST',{ids:[a,b]},'display')).status,403);
+ assert.equal((await s.call(path,'POST',{ids:[a]},'user',{noHeader:true})).status,415);
+ assert.equal((await s.call(path,'POST',{ids:[a]},'user')).status,200);assert.equal(await count('user'),0);assert.equal(await count('admin'),2);
+ const c=await post('owner','Späterer Hinweis');assert.equal(await count('user'),1);
+ assert.equal((await s.call(path,'POST',{ids:[a]},'user')).status,200);assert.equal(await count('user'),1);
+ assert.equal((await s.call(path,'POST',{ids:[c]},'user')).status,200);assert.equal(await count('user'),0);
+ assert.equal((await s.call('/api/v2/comment-unread','GET',undefined,'display')).status,403);
+ const h=await (await s.call('/')).text();assert.match(h,/\+ Neuer Auftrag/);assert.match(h,/id="fullOrderEditor"/);assert.match(h,/id="orderList"/);assert.match(h,/order-unread-badge/);assert.match(h,/markOrderComments/);for(const script of h.matchAll(/<script>([\s\S]*?)<\/script>/g))assert.doesNotThrow(()=>new Function(script[1]));
+ const u=await (await s.call('/','GET',undefined,'user')).text();assert.doesNotMatch(u,/id="fullOrderEditor"/);assert.match(u,/id="orderList"/);for(const script of u.matchAll(/<script>([\s\S]*?)<\/script>/g))assert.doesNotThrow(()=>new Function(script[1]));
+ await update(s,{comments:false});assert.equal((await s.call('/api/v2/comment-unread')).status,403);assert.equal((await s.call(path,'POST',{ids:[c]},'owner')).status,403);assert.doesNotMatch(await (await s.call('/')).text(),/id="unreadOverview"/);
  }finally{s.sql.close()}
 });

@@ -1,5 +1,7 @@
 // Isolated 2.1 test entrypoint. NEVER use for production or the public preview.
 import app from './index.js';
+import {commentReads} from './comment-reads-21.js';
+import {orderManagementTimeline} from './order-management-21.js';
 import {personnelApi} from './personnel-api.js';
 import {personnelHtml,personnelTimeline} from './personnel-ui.js';
 import {periodicalsApi} from './periodicals-api.js';
@@ -20,7 +22,7 @@ const snapshot=row=>({revision:row.revision,modules:flags(row)});
 const validRow=row=>row&&Number.isSafeInteger(row.revision)&&row.revision>=1&&keys.every(k=>[0,1].includes(row[k]))&&valid(flags(row));
 const prefix=(path,base)=>path===base||path.startsWith(base+'/');
 function moduleFor(path){
- if(/^\/api\/v2\/jobs\/[^/]+\/comments$/.test(path))return 'comments';
+ if(path==='/api/v2/comment-unread'||/^\/api\/v2\/jobs\/[^/]+\/comments(?:\/read)?$/.test(path))return 'comments';
  for(const [key,paths] of Object.entries({production:['/preview-21','/classic','/api/v2/jobs','/api/v2/machines','/api/v2/finishing'],materials:['/materials','/api/v2/materials'],purchases:['/purchases','/api/v2/purchases'],messenger:['/messenger','/api/v2/messenger'],periodicals:['/periodicals','/api/v2/periodicals'],personnel:['/personnel','/api/v2/personnel']}))if(paths.some(base=>prefix(path,base)))return key;
  return null;
 }
@@ -129,6 +131,7 @@ export default {
     const events=await db.prepare("SELECT event_id,timestamp,actor,action,entity_type,entity_id FROM audit_log WHERE entity_type NOT IN ('module-config','user-module-grant','test-account') ORDER BY timestamp DESC LIMIT 100").all();
     return reply({events:events.results||[]});
    }
+   if(targetPath==='/api/v2/comment-unread'||/^\/api\/v2\/jobs\/[^/]+\/comments\/read$/.test(targetPath))return await commentReads(target,db,user);
    if(prefix(targetPath,'/api/v2/personnel'))return await personnelApi(target,db,user);
    if(targetPath==='/personnel')return user.role==='display'?failure(403,'Nur Timeline-Anzeige'):request.method==='GET'?html(personnelHtml()):failure(405,'Methode nicht erlaubt');
    if(prefix(targetPath,'/api/v2/periodicals'))return await periodicalsApi(target,db,user);
@@ -136,11 +139,20 @@ export default {
    if(targetPath==='/classic')return failure(404,'Nur Timeline verfügbar');
    // Do not share real test messages or runtime secrets with the experimental messenger.
    if(prefix(targetPath,'/api/v2/messenger'))return failure(503,'Messenger-Pilot: Versand nicht freigegeben');
+   const jobEdit=targetPath.match(/^\/api\/v2\/jobs\/([^/]+)$/);
+   if(jobEdit&&target.method==='PUT'&&user.role==='admin'){
+    const raw=await target.clone().text();if(raw.length>25000)return failure(413,'Anfrage zu groß');
+    let body;try{body=JSON.parse(raw)}catch{return failure(422,'Ungültiges JSON')}
+    const stored=await db.prepare('SELECT payload,revision FROM jobs WHERE id=?').bind(decodeURIComponent(jobEdit[1])).first();
+    if(stored&&body?.revision===stored.revision){const existing=JSON.parse(stored.payload).steps||[];
+     if(!Array.isArray(body.steps)||existing.some((step,index)=>body.steps[index]!==step))return failure(409,'Bestehende Verarbeitungsschritte müssen wegen der gespeicherten Abhakungen erhalten bleiben');
+    }
+   }
    const response=await app.fetch(target,{DB:db},{...ctx,access:{getIdentity:async()=>({email})}});
    const outHeaders=new Headers(response.headers);for(const [k,v] of Object.entries(headers))outHeaders.set(k,v);
    if(response.headers.get('content-type')?.includes('text/html')){
     let content=await response.text();
-    if(targetPath==='/preview-21')content=personnelTimeline(periodicalsTimeline(content,active.periodicals),active.personnel,user.role!=='display');
+    if(targetPath==='/preview-21')content=orderManagementTimeline(personnelTimeline(periodicalsTimeline(content,active.periodicals),active.personnel,user.role!=='display'),user.role,active.comments);
     content=content.replace(/<a\b[^>]*\bhref="([^"]+)"[^>]*>[\s\S]*?<\/a>/gi,(link,href)=>{const k=moduleFor(href);return k&&(!active[k]||(k==='messenger'&&user.role==='display'))?'':link;});
     if(!active.comments)content=content.replace('body.append(commentsPanel(j));','/* Auftragskommentare deaktiviert. */').replace('</head>','<style>.comments-panel{display:none!important}</style></head>');
     const banner='<div style="background:#1c2a3d;color:#c5d5e9;padding:6px 14px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;font:12px/1.6 system-ui,sans-serif"><span>PRINTPILOT · 2.1 TEST · Musterdaten</span><a style="color:#add0ff" href="/">Start</a>'+(user.superadmin?'<a style="color:#a6e7d4;font-weight:700" href="/settings">Modulverwaltung · SUPERADMIN</a>':'')+'</div>';

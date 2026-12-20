@@ -29,7 +29,7 @@ jobs:
       - name: PrintPilot regression and security policy tests
         run: npm test
       - name: Security center unit tests
-        run: node --test test/matrix-security-center.test.mjs
+        run: node --test test/matrix-security-center.test.mjs test/matrix-verification-flow.test.mjs
       - name: Install pinned isolated Matrix dependencies
         run: |
           npm ci --prefix matrix --ignore-scripts --no-audit --no-fund

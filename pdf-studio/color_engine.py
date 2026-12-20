@@ -171,3 +171,20 @@ def main():
 
 
 if __name__=='__main__': main()
+
+
+def convert_rgb_pixels(source,destination,pixels,*,intent='relative',black_point_compensation=True):
+    """Interleaved 8-bit RGB -> CMYK raster transform; no black-pixel override."""
+    if not isinstance(pixels,bytes) or not pixels or len(pixels)%3 or len(pixels)//3>20_000_000: raise ColorError('invalid or oversized RGB raster')
+    if intent not in INTENTS or type(black_point_compensation) is not bool: raise ColorError('invalid raster conversion settings')
+    lib=_lcms();ri=INTENTS[intent]
+    with opened(source,lib) as (src,sh),opened(destination,lib) as (dst,dh):
+        if sh['color_space']!='RGB ' or sh['device_class'] not in ('scnr','mntr','spac') or dh['color_space']!='CMYK' or dh['device_class']!='prtr':raise ColorError('RGB source and CMYK printer profile required')
+        if not lib.cmsIsIntentSupported(src,ri,0) or not lib.cmsIsIntentSupported(dst,ri,1):raise ColorError('unsupported rendering intent')
+        input_format=lib.cmsFormatterForColorspaceOfProfile(src,1,0);output_format=lib.cmsFormatterForColorspaceOfProfile(dst,1,0)
+        transform=lib.cmsCreateTransform(src,input_format,dst,output_format,ri,BPC if black_point_compensation else 0)
+        if not transform:raise ColorError('could not construct image transform')
+        try:
+            count=len(pixels)//3;inp=C.create_string_buffer(pixels,len(pixels));out=C.create_string_buffer(count*4)
+            lib.cmsDoTransform(transform,inp,out,count);return out.raw
+        finally:lib.cmsDeleteTransform(transform)

@@ -208,3 +208,52 @@ nicht in einer produktiven Sandbox. Die Regressionstests nutzen die vorhandenen
 Artifex-Systemprofile (CMYK-SWOP, **kein** ECI-/FOGRA-Normprofil). Optional
 `PRINTPILOT_TEST_RGB_ICC` und `PRINTPILOT_TEST_CMYK_ICC` für andere lokale
 Testprofile setzen. Es werden keine Profile ins GitHub-Repository kopiert.
+
+### Phase 4b: erste PDF-Farbobjektkorrektur
+
+Im Viewer **Farbmanagement → PDF-Farbkorrektur**: importierte RGB-Quelle und
+CMYK-Ziel auswählen, Intent und Schwarzregel einstellen, Aktion wählen,
+Korrekturplan erstellen, prüfen, bestätigen, korrigierte Kopie mit JSON-Protokoll
+als ZIP herunterladen. Ein JSON-Plan mit allen Aktionen und übersprungenen
+Einträgen ist separat exportierbar. Der Originalhash, beide ICC-Hashes und die
+Plankennung werden bei der Ausführung erneut überprüft.
+
+Unterstützte Aktionen:
+- `rgb_vectors`: direkt gesetzte DeviceRGB-Füll-/Konturfarben, die ausschließlich
+  von Vektor-Maloperationen genutzt werden.
+- `rgb_text`: direkt gesetzte DeviceRGB-Farben, die ausschließlich für Text gelten.
+- `rgb_images`: direkte, ungetaggte DeviceRGB-Bild-XObjects mit 8 Bit je Kanal,
+  unkomprimiert oder Flate; keine Masken, Spezial-Decodes, JPEG/JPX oder Form-XObjects.
+- `rgb_all`: die unterstützten Text-/Vektor-Farben und Bilder in einer Transaktion;
+  gemeinsam genutzte Text-/Vektorfarbzustände sind hier explizit zulässig.
+- `rich_black_text`: eng gefasste Regel C=M=Y>0, K=100 %, nur bei ausschließlich
+  für Text genutzter direkter CMYK-Farbdefinition; Ausgabe 0/0/0/100. Kein
+  automatisches Erkennen beliebiger dunkler Texte oder Bilder.
+
+Die RGB-Quellzuordnung für ungetaggte Daten ist eine ausdrückliche Nutzerannahme.
+RGB-Text und -Vektoren werden mit LittleCMS 16-Bit konvertiert; 8-Bit-Rasterbilder
+mit einem separaten ICC-Rastertransform ohne Schwarzpixel-Sonderregel.
+Konvertierte Objekte erhalten den echten CMYK-Ziel-ICC als ICCBased-Ressource;
+vorhandene CMYK-Werte und Dokument-Output-Intents werden nicht pauschal geändert.
+Ein abweichender vorhandener Output Intent stoppt die RGB-Konvertierung.
+Die Engine prüft anschließend Geometrie, Katalog, unveränderte Objektressourcen,
+alle Inhaltsoperatoren, Rasterdaten- und eingebettete ICC-Hashes. Keine
+PDF/X-Freigabe. Dateien mit PDF/X-Deklaration oder XMP-Metadaten werden zunächst
+vorsorglich abgelehnt, um keine unverifizierten Konformitätsangaben fortzuschreiben.
+
+Komplexe Seiten (Forms, Shadings, benannte Farbräume, Transparenz-/Überdruck-
+Grafikzustände, Masken, Type3-Schriften, Default-Farbraum-Overrides etc.) bleiben
+unverändert und werden mit Grund im Plan aufgeführt. Eine vollständig konvertierte
+PDF oder ein gültiger Ausgabestandard wird dadurch ausdrücklich nicht garantiert.
+Sonderfarbenumwandlung, echte RIP-TAC-Begrenzung, JPEG-/JPX-Konvertierung, freie
+Output-Intent-Änderung und PDF/X-Neuvalidierung folgen in getrennten Stufen.
+
+CLI-Beispiel:
+
+    python pdf_color.py plan original.pdf rgb_all --src-icc quelle.icc --dst-icc ziel.icc > plan.json
+    python pdf_color.py apply original.pdf plan.json corrected.pdf color-report.json --src-icc quelle.icc --dst-icc ziel.icc --approve
+
+Für `rich_black_text` entfallen die beiden ICC-Parameter. Der neue Farbkorrektur-
+Workflow ist ausschließlich für vertrauenswürdige lokale PDFs gedacht; keine
+öffentliche Bereitstellung. Die UI ist implementiert, ein vollständiger visueller
+Browser-End-to-End-Test steht mangels lauffähiger Chromium-Installation noch aus.

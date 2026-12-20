@@ -115,6 +115,16 @@ class ServiceTests(unittest.TestCase):
         status,body,_=self.request('POST','/api/color/convert',json.dumps(request).encode(),{'Content-Type':'application/json'});self.assertEqual(status,200,body);self.assertEqual(json.loads(body)['output_cmyk_percent'],[0,0,0,100])
         self.assertEqual(self.request('POST','/api/icc/import',b'bad',{'Content-Type':'application/octet-stream'})[0],422)
 
+    def test_pdf_color_plan_and_approved_download(self):
+        from pypdf.generic import NameObject as N, DictionaryObject as Dict, DecodedStreamObject as Stream
+        writer=PdfWriter();page=writer.add_blank_page(200,300);font=Dict({N('/Type'):N('/Font'),N('/Subtype'):N('/Type1'),N('/BaseFont'):N('/Helvetica')});page[N('/Resources')]=Dict({N('/Font'):Dict({N('/F1'):writer._add_object(font)})});content=Stream();content.set_data(b'0.5 0.5 0.5 1 k BT /F1 12 Tf (Hi) Tj ET');page[N('/Contents')]=writer._add_object(content);buffer=io.BytesIO();writer.write(buffer);data=buffer.getvalue()
+        req={'mode':'rich_black_text','source':hashlib.sha256(data).hexdigest()}
+        def post(path):return self.post(path+'?'+urlencode({'request':json.dumps(req)}),data)
+        status,body,_=post('/api/pdf-color-plan');self.assertEqual(status,200,body);plan=json.loads(body);req['token']=plan['token'];self.assertEqual(post('/api/pdf-color-apply')[0],400)
+        req['approve']=True;status,body,_=post('/api/pdf-color-apply');self.assertEqual(status,200,body[:400])
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            report=json.loads(z.read('color-report.json'));self.assertEqual(report['source_sha256'],req['source']);self.assertEqual(report['output_sha256'],hashlib.sha256(z.read('corrected.pdf')).hexdigest());self.assertEqual(report['plan']['actions'][0]['after_cmyk_percent'],[0,0,0,100])
+
     def test_invalid_page(self):
         self.assertEqual(self.post('/api/preview?page=3')[0], 422)
 

@@ -9,3 +9,5 @@ details{margin:0 0 16px}summary{cursor:pointer;color:var(--accent);font-size:13p
 #editSummary{max-height:300px;overflow:auto}
 
 #iccDetails label{margin:8px 0}#iccDetails select,#iccDetails input[type=number]{display:block;width:100%;margin-top:5px}.icc-upload{display:block;color:var(--fg);cursor:pointer} .icc-upload input{position:absolute;width:1px;height:1px;opacity:0}.color-channels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.color-channel{border-left:3px solid var(--ink);padding-left:6px}.inkline{display:flex;justify-content:space-between;font-size:12px;padding:4px 0}.inkbar{height:5px;border-radius:3px;background:#393d47;overflow:hidden}.inkbar>span{display:block;height:100%;background:var(--ink)}
+
+#pdfColorSummary{max-height:300px;overflow:auto}#iccDetails hr{border:0;border-top:1px solid var(--line);margin:18px 0}#iccDetails [hidden]{display:none}

@@ -151,6 +151,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.error(403, 'Nur lokale Aufrufe sind zulässig.')
         parsed = urlsplit(self.path)
+        if parsed.path in ('/api/pdf-color-plan','/api/pdf-color-apply'):
+            return self.do_pdf_color(parsed)
         if parsed.path in ('/api/icc/import','/api/color/convert'):
             return self.do_color_post(parsed.path)
         if parsed.path not in ('/api/inspect', '/api/preview', '/api/edit-plan', '/api/edit'):
@@ -261,6 +263,39 @@ class Handler(BaseHTTPRequestHandler):
                 pass
         finally:
             SLOTS.release()
+
+    def do_pdf_color(self,parsed):
+        if self.headers.get('Content-Type')!='application/pdf' or self.headers.get('Transfer-Encoding'):return self.error(415,'PDF erforderlich.')
+        try:
+            size=int(self.headers.get('Content-Length','0'));params=parse_qs(parsed.query,max_num_fields=1,strict_parsing=True)
+            if set(params)!={'request'} or len(params['request'])!=1 or len(params['request'][0])>4096:raise ValueError()
+            request=json.loads(params['request'][0]);stage='plan' if parsed.path=='/api/pdf-color-plan' else 'apply'
+            if not isinstance(request,dict) or 'stage' in request:raise ValueError()
+            if stage=='apply' and (request.get('approve') is not True or not isinstance(request.get('token'),str)):raise ValueError()
+            request['stage']=stage
+        except (ValueError,TypeError):return self.error(400,'Ungültige Farbkorrektur-Anfrage.')
+        if not 0<size<=MAX_BYTES:return self.error(413,'PDF fehlt oder ist zu groß.')
+        if not SLOTS.acquire(blocking=False):return self.error(503,'Dienst beschäftigt.')
+        try:
+            with tempfile.TemporaryDirectory(prefix='printpilot-pdf-color-') as name:
+                directory=Path(name);path=directory/'input.pdf';config=directory/'request.json';config.write_text(json.dumps(request))
+                with path.open('wb') as out:
+                    remaining=size
+                    while remaining:
+                        chunk=self.rfile.read(min(remaining,65536))
+                        if not chunk:raise WorkError('Unvollständige PDF.')
+                        out.write(chunk);remaining-=len(chunk)
+                result=subprocess.run([sys.executable,str(ROOT/'pdf_color_worker.py'),str(self.server.icc_root),str(path),str(config),str(directory)],capture_output=True,timeout=90)
+                if result.returncode:raise WorkError(result.stderr.decode(errors='replace')[-350:].strip())
+                if stage=='plan':self.respond(200,json.dumps(json.loads(result.stdout)).encode(),'application/json; charset=utf-8')
+                else:
+                    archive=directory/'color.zip'
+                    if archive.stat().st_size>MAX_BYTES*2:raise WorkError('Ausgabepaket zu groß.')
+                    self.respond(200,archive.read_bytes(),'application/zip')
+        except WorkError as exc:self.error(422,str(exc))
+        except subprocess.TimeoutExpired:self.error(504,'Zeitlimit bei Farbkorrektur erreicht.')
+        except (OSError,ValueError):self.error(400,'Farbkorrektur fehlgeschlagen.')
+        finally:SLOTS.release()
 
     def do_color_post(self,path):
         importing=path=='/api/icc/import';mime='application/octet-stream' if importing else 'application/json';limit=MAX_ICC_BYTES if importing else 8192

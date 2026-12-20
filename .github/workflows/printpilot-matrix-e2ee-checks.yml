@@ -5,7 +5,7 @@ on:
       - feature/printpilot-mini-v2-1
     paths:
       - 'printpilot-mini-v2/matrix/**'
-      - 'printpilot-mini-v2/test/matrix-e2ee-policy.test.mjs'
+      - 'printpilot-mini-v2/test/matrix-*.test.mjs'
       - '.github/workflows/printpilot-matrix-e2ee-checks.yml'
   workflow_dispatch:
 permissions:
@@ -28,6 +28,8 @@ jobs:
           python-version: '3.12'
       - name: PrintPilot regression and security policy tests
         run: npm test
+      - name: Security center unit tests
+        run: node --test test/matrix-security-center.test.mjs
       - name: Install pinned isolated Matrix dependencies
         run: |
           npm ci --prefix matrix --ignore-scripts --no-audit --no-fund

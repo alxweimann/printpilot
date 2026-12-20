@@ -1,0 +1,87 @@
+import http.client
+import json
+import shutil
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from pypdf import PdfWriter
+from pypdf.generic import RectangleObject, NameObject
+from service import make_server
+
+
+class ServiceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = make_server(0)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'test.pdf'
+            writer = PdfWriter()
+            page = writer.add_blank_page(216, 303)
+            page[NameObject('/TrimBox')] = RectangleObject((3, 3, 213, 300))
+            page[NameObject('/BleedBox')] = RectangleObject((0, 0, 216, 303))
+            writer.add_blank_page(300, 200)
+            writer.write(path)
+            cls.pdf = path.read_bytes()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join()
+
+    def request(self, method, path, body=None, headers=None):
+        client = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=40)
+        try:
+            client.request(method, path, body, headers or {})
+            response = client.getresponse()
+            return response.status, response.read(), dict(response.getheaders())
+        finally:
+            client.close()
+
+    def post(self, path, body=None):
+        return self.request('POST', path, self.pdf if body is None else body, {'Content-Type':'application/pdf'})
+
+    def test_assets(self):
+        for path in ('/', '/app.js', '/style.css', '/overlay.mjs'):
+            status, body, headers = self.request('GET', path)
+            self.assertEqual(status, 200)
+            self.assertTrue(body)
+            self.assertEqual(headers['Cache-Control'], 'no-store')
+
+    def test_inspection(self):
+        status, body, _ = self.post('/api/inspect?width=210&height=297')
+        self.assertEqual(status, 200)
+        report = json.loads(body)
+        self.assertEqual(report['page_count'], 2)
+        self.assertFalse(report['production_approved'])
+        self.assertIn('FORMAT_OUTSIDE_TOLERANCE', report['pages'][0]['issues'])
+
+    @unittest.skipUnless(shutil.which('pdftoppm'), 'Poppler missing')
+    def test_preview(self):
+        status, body, headers = self.post('/api/preview?page=2')
+        self.assertEqual(status, 200)
+        self.assertEqual(headers['Content-Type'], 'image/png')
+        self.assertTrue(body.startswith(b'\x89PNG\r\n\x1a\n'))
+
+    def test_invalid_page(self):
+        self.assertEqual(self.post('/api/preview?page=3')[0], 422)
+
+    def test_malformed_pdf(self):
+        self.assertEqual(self.post('/api/inspect', b'not a PDF')[0], 422)
+
+    def test_invalid_dimensions(self):
+        self.assertEqual(self.post('/api/inspect?width=NaN&height=297')[0], 400)
+
+    def test_foreign_origin_and_host(self):
+        for h in ({'Origin':'https://example.com'}, {'Host':'example.com'}):
+            self.assertEqual(self.request('GET', '/', headers=h)[0], 403)
+
+    def test_no_path_traversal(self):
+        self.assertEqual(self.request('GET', '/../../service.py')[0], 404)
+
+
+if __name__ == '__main__':
+    unittest.main()

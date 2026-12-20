@@ -1,0 +1,169 @@
+"""Local development PDF service. Not a network-facing production service."""
+import argparse
+import json
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit, parse_qs
+from decimal import Decimal, InvalidOperation
+
+ROOT = Path(__file__).resolve().parent
+MAX_BYTES = 100 * 1024 * 1024
+SLOTS = threading.BoundedSemaphore(2)
+
+
+class WorkError(Exception):
+    pass
+
+
+def run_inspection(path, target=None):
+    command = [sys.executable, str(ROOT / 'cli.py'), str(path)]
+    if target:
+        command.extend(['--target-mm', *target])
+    result = subprocess.run(command, capture_output=True, timeout=30)
+    if result.returncode not in (0, 1):
+        raise WorkError('PDF konnte nicht gelesen werden.')
+    try:
+        return json.loads(result.stdout)
+    except (ValueError, UnicodeError) as exc:
+        raise WorkError('Ungültiger Prüfbericht.') from exc
+
+
+def render_page(path, report, page_number, directory):
+    if not 1 <= page_number <= report['page_count']:
+        raise WorkError('Ungültige Seitennummer.')
+    if 'boxes' not in report['pages'][page_number - 1]:
+        raise WorkError('Seitengeometrie ist ungültig.')
+    executable = shutil.which('pdftoppm')
+    if executable is None:
+        raise WorkError('Poppler (pdftoppm) ist nicht installiert.')
+    prefix = directory / 'preview'
+    result = subprocess.run([executable, '-f', str(page_number), '-l', str(page_number),
+                             '-singlefile', '-scale-to', '1600', '-png', '-hide-annotations',
+                             str(path), str(prefix)], capture_output=True, timeout=30)
+    png = prefix.with_suffix('.png')
+    if result.returncode or not png.is_file() or png.stat().st_size > 16 * 1024 * 1024:
+        raise WorkError('Seitenvorschau konnte nicht erzeugt werden.')
+    data = png.read_bytes()
+    if not data.startswith(b'\x89PNG\r\n\x1a\n'):
+        raise WorkError('Ungültige Bildvorschau.')
+    return data
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = 'PrintPilot-PDF-Studio/0.1'
+    sys_version = ''
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(15)
+
+    def allowed(self):
+        port = self.server.server_port
+        hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
+        host = self.headers.get('Host', '')
+        origin = self.headers.get('Origin')
+        return host in hosts and (origin is None or origin == 'http://' + host)
+
+    def respond(self, status, data, mime):
+        self.send_response(status)
+        self.send_header('Content-Type', mime)
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Content-Security-Policy', "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def error(self, status, message):
+        self.respond(status, json.dumps({'error': message}).encode(), 'application/json; charset=utf-8')
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.error(403, 'Nur lokale Aufrufe sind zulässig.')
+        assets = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'), '/style.css': ('style.css', 'text/css'), '/overlay.mjs': ('overlay.mjs', 'text/javascript')}
+        item = assets.get(urlsplit(self.path).path)
+        if not item:
+            return self.error(404, 'Nicht gefunden.')
+        self.respond(200, (ROOT / 'web' / item[0]).read_bytes(), item[1] + '; charset=utf-8')
+
+    def do_POST(self):
+        if not self.allowed():
+            return self.error(403, 'Nur lokale Aufrufe sind zulässig.')
+        parsed = urlsplit(self.path)
+        if parsed.path not in ('/api/inspect', '/api/preview'):
+            return self.error(404, 'Nicht gefunden.')
+        if self.headers.get('Content-Type') != 'application/pdf' or self.headers.get('Transfer-Encoding'):
+            return self.error(415, 'PDF als application/pdf erforderlich.')
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+        except ValueError:
+            return self.error(400, 'Ungültige Dateigröße.')
+        if not 0 < size <= MAX_BYTES:
+            return self.error(413, 'PDF darf maximal 100 MiB groß sein.')
+        try:
+            params = parse_qs(parsed.query, max_num_fields=4, strict_parsing=True)
+            if any(len(values) != 1 for values in params.values()):
+                raise ValueError()
+            if parsed.path == '/api/inspect':
+                if set(params) not in (set(), {'width', 'height'}):
+                    raise ValueError()
+                target = [params[k][0] for k in ('width', 'height')] if params else None
+                if target and any(not Decimal('0.01') <= Decimal(v) <= Decimal('100000') for v in target):
+                    raise ValueError()
+            else:
+                if set(params) != {'page'}:
+                    raise ValueError()
+                page = int(params['page'][0])
+                target = None
+        except (ValueError, InvalidOperation):
+            return self.error(400, 'Ungültige Prüfparameter.')
+        if not SLOTS.acquire(blocking=False):
+            return self.error(503, 'PDF-Dienst beschäftigt. Bitte erneut versuchen.')
+        try:
+            with tempfile.TemporaryDirectory(prefix='printpilot-pdf-') as name:
+                directory = Path(name)
+                path = directory / 'input.pdf'
+                with path.open('wb') as out:
+                    remaining = size
+                    while remaining:
+                        chunk = self.rfile.read(min(remaining, 65536))
+                        if not chunk:
+                            raise WorkError('Unvollständige PDF-Datei.')
+                        out.write(chunk)
+                        remaining -= len(chunk)
+                report = run_inspection(path, target)
+                if parsed.path == '/api/inspect':
+                    self.respond(200, json.dumps(report).encode(), 'application/json; charset=utf-8')
+                else:
+                    self.respond(200, render_page(path, report, page, directory), 'image/png')
+        except subprocess.TimeoutExpired:
+            self.error(504, 'Zeitlimit bei PDF-Verarbeitung erreicht.')
+        except WorkError as exc:
+            self.error(422, str(exc))
+        except (socket.timeout, OSError):
+            try:
+                self.error(400, 'PDF-Übertragung oder Verarbeitung fehlgeschlagen.')
+            except OSError:
+                pass
+        finally:
+            SLOTS.release()
+
+
+def make_server(port=8765):
+    return ThreadingHTTPServer(('127.0.0.1', port), Handler)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--port', type=int, default=8765)
+    args = parser.parse_args()
+    with make_server(args.port) as server:
+        print(f'PrintPilot PDF Studio: http://127.0.0.1:{server.server_port}', flush=True)
+        server.serve_forever()

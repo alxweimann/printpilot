@@ -1,0 +1,76 @@
+"""Optional Chromium end-to-end check: python browser_test.py (requires playwright)."""
+import os
+import shutil
+import tempfile
+import threading
+from pathlib import Path
+from pypdf import PdfWriter
+from pypdf.generic import RectangleObject, NameObject, DecodedStreamObject
+from playwright.sync_api import sync_playwright, expect
+from geometry import mm_to_pt
+from service import make_server
+
+
+def main():
+    with tempfile.TemporaryDirectory() as root, make_server(0) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            path = Path(root) / 'sample.pdf'
+            writer = PdfWriter()
+            for angle in (0, 90):
+                # Non-zero media origin and asymmetric borders test actual overlay positions.
+                def pts(values): return [float(mm_to_pt(x)) for x in values]
+                page = writer.add_blank_page(612, 864)
+                page[NameObject('/MediaBox')] = RectangleObject(pts((10,20,226,323)))
+                page[NameObject('/TrimBox')] = RectangleObject(pts((12,24,222,321)))
+                page[NameObject('/BleedBox')] = RectangleObject(pts((10,20,226,323)))
+                # Paint an asymmetric colored rectangle at trim coordinates.
+                x,y,w,h=pts((12,24,210,297))
+                content=DecodedStreamObject();content.set_data(f'0.88 0.94 0.90 rg {x} {y} {w} {h} re f 0.15 0.28 0.45 rg {x+35} {y+35} 90 40 re f'.encode())
+                page[NameObject('/Contents')]=writer._add_object(content)
+                page.rotate(angle)
+            writer.write(path)
+            with sync_playwright() as pw:
+                executable = os.environ.get('CHROMIUM_PATH') or (pw.chromium.executable_path if Path(pw.chromium.executable_path).is_file() else shutil.which('chromium'))
+                browser = pw.chromium.launch(executable_path=executable, args=['--no-sandbox'])
+                tab = browser.new_page(viewport={'width':1360,'height':900})
+                errors=[];tab.on('pageerror', lambda error: errors.append(str(error)))
+                tab.goto(f'http://127.0.0.1:{server.server_port}')
+                tab.locator('#file').set_input_files(path)
+                expect(tab.locator('#paper')).to_be_visible(timeout=20000)
+                expect(tab.locator('#pageText')).to_have_text('1 / 2')
+                expect(tab.locator('[data-box=TrimBox]')).to_be_visible()
+                tab.locator('#preset').select_option('210,297')
+                tab.locator('#check').click()
+                expect(tab.get_by_text('Innerhalb der Formattoleranz')).to_be_visible(timeout=20000)
+                expect(tab.locator('#paper')).to_be_visible(timeout=20000)
+                tab.locator('#next').click()
+                expect(tab.locator('#pageText')).to_have_text('2 / 2')
+                expect(tab.locator('#paper')).to_be_visible(timeout=20000)
+                expect(tab.get_by_text('Außerhalb der Formattoleranz', exact=True)).to_be_visible()
+                # Rotation 90: bottom margin becomes left, left margin becomes top.
+                bounds=tab.locator('[data-box=TrimBox]').evaluate('(n)=>({left:parseFloat(n.style.left),top:parseFloat(n.style.top)})')
+                assert abs(bounds['left']-4/303*100)<0.001, bounds
+                assert abs(bounds['top']-2/216*100)<0.001, bounds
+                tab.locator('#preset').select_option('297,210')
+                tab.locator('#check').click()
+                expect(tab.get_by_text('Innerhalb der Formattoleranz')).to_be_visible(timeout=20000)
+                expect(tab.locator('#paper')).to_be_visible(timeout=20000)
+                tab.get_by_role('checkbox', name='TrimBox anzeigen').uncheck()
+                expect(tab.locator('[data-box=TrimBox]')).to_have_count(0)
+                tab.get_by_role('checkbox', name='TrimBox anzeigen').check()
+                expect(tab.locator('[data-box=TrimBox]')).to_be_visible()
+                tab.locator('#zoom').select_option('150')
+                assert tab.locator('#paper').evaluate('(n)=>parseFloat(n.style.width)')>1600
+                tab.locator('#zoom').select_option('fit')
+                if os.environ.get('VIEWER_SCREENSHOT'): tab.screenshot(path=os.environ['VIEWER_SCREENSHOT'])
+                assert not errors, errors
+                browser.close()
+            print('Browser E2E: passed')
+        finally:
+            server.shutdown();worker.join()
+
+
+if __name__ == '__main__':
+    main()

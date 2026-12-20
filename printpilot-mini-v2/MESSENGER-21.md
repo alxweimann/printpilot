@@ -290,3 +290,48 @@ gerätespezifischen Datenbanken. Die bisherigen E2EE-, Recovery-, SAS- und
 Geräteentzug-Integrationstests bleiben bestanden. Dies ist ein SDK-/Datenbank-
 Integrationstest, kein Test in realem Safari/Chrome oder auf realen
 Smartphones. Kein Hosting, kein Deployment, keine Änderungen an 2.0.
+
+### Serverseitiger Anmelde-Broker und Rechteentzug (isolierter Kandidat)
+
+- `login-broker.mjs`: serverseitige, einmalige und fünf Minuten gültige
+  SSO-Reservierung, Zuordnung zur authentifizierten PrintPilot-Identität,
+  serverseitig bestimmtes Matrix-Gerät, erneute SQL-Rechteprüfung unmittelbar
+  vor Ausgabe eines Matrix-Zugangstokens. Keine Passwörter, Matrix-Tokens
+  oder Recovery-Schlüssel in D1. Bestehende Gerätebindung bleibt erhalten;
+  nach bestätigter Store-Initialisierung wird die Neuanlage nicht mehr erlaubt.
+- `matrix-server-api.mjs`: getrennter Client für Matrix-Einmal-Login und
+  Synapse-Administration, fest konfigurierte Origin, kein Impersonation-Login.
+- `broker-http.mjs`: Kandidat für ausschließlich Access-geschützte JSON-POST-
+  Endpunkte, strikte Origin-Prüfung, keine Benutzeridentität im Request-Body,
+  HttpOnly/Secure-Gerätebindung und keine Cachebarkeit der Antworten.
+  `broker-browser.mjs` entfernt Einmal-Token und State aus der Callback-URL;
+  das spätere Routing muss außerdem Referrer-Leaks und Query-Logging
+  vermeiden. Die UI kann nach SDK-Initialisierung den Store bestätigen.
+- `revocation.mjs`: bei Entzug des persönlichen oder globalen Messenger-
+  Rechts werden verwaltete Matrix-Konten lokal gesperrt, laufende Login-
+  Reservierungen verworfen, Matrix-Konten gesperrt und vorhandene Geräte
+  samt Tokens remote widerrufen. Der Status bleibt bei Serverfehlern
+  auf pending und lässt sich erneut abgleichen. Nur ausdrücklich zugeordnete,
+  lokale Nicht-Admin-Konten dürfen verändert werden. Auch nach erneuter
+  Modulfreigabe bleibt ein widerrufenes Konto bis zur gesonderten geprüften
+  Wiederaktivierung gesperrt. Ein globaler Entzug hat denselben Effekt auf
+  alle zugeordneten Konten; Geräte müssen danach neu eingerichtet werden.
+  Die Zuordnung blockiert eine harte PrintPilot-Kontolöschung, damit
+  ein noch nicht remote widerrufenes Konto nicht unbemerkt verwaist.
+- Alle Bestandteile bleiben außerhalb des produktiven Workers. Ein realer
+  SSO-Provider, sichere Konto-Provisionierung und Wiederaktivierung,
+  ausgelöste/periodische Abgleiche, sichere serverseitige Secret-Verwaltung,
+  individuelle serverseitige Gerätewiderrufe bei Verlust sowie Browser- und
+  Smartphone-Tests sind noch notwendig. Der Broker ist kein Ersatz für
+  die Matrix-E2EE und ändert weder Raumverschlüsselung noch Recovery.
+
+**Validierung:** 162/162 Node-Tests und vollständiger echter Synapse-Test.
+Der lokale Synapse stellt über interaktive Passwortauthentifizierung einen
+echten Einmal-Login-Token aus (nur Test, kein produktiver SSO-Ersatz).
+Geprüft sind dessen Broker-Austausch, Matrix-Identität und Geräte-ID,
+Wiederverwendungsablehnung sowohl im Broker als auch in Synapse,
+Store-Bestätigung, unmittelbare lokale Rechteverweigerung,
+bestätigte Remote-Kontosperre, Ungültigkeit aller beiden Testgeräte-Tokens,
+Anmeldeverweigerung nach Sperre und Schutz des Synapse-Admin-Kontos.
+Erneuter Login desselben Geräts ist zusätzlich durch den Broker-Unit-Test
+abgedeckt. Kein tatsächlicher Browser-/SSO-Provider-Test und kein Deployment.

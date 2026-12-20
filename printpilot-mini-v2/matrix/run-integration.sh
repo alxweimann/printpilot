@@ -30,6 +30,10 @@ media_store_path: "$TEMP/media"
 signing_key_path: "$TEMP/signing.key"
 registration_shared_secret: "$PP_MATRIX_TEST_REGISTRATION"
 enable_registration: false
+login_via_existing_session:
+  enabled: true
+  require_ui_auth: true
+  token_timeout: 5m
 report_stats: false
 trusted_key_servers: []
 suppress_key_server_warning: true

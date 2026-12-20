@@ -63,7 +63,7 @@ async function deleteStore(indexedDB,prefix){
  }
 }
 export async function openMatrixDeviceSession({
- homeserver,issueGrant,authorize,unlock,authUpload,onClosed=()=>{},
+ homeserver,issueGrant,authorize,confirmStore,unlock,authUpload,onClosed=()=>{},
  locks=globalThis.navigator?.locks,indexedDB=globalThis.indexedDB,
  lifecycle=globalThis.window,sdkFactory=defaultSdk,waitSync=waitForSync,
  testOnlyLoopback=false,checkInterval=15000
@@ -144,6 +144,7 @@ export async function openMatrixDeviceSession({
   await liveAccess();
   await client.startClient({initialSyncLimit:30,disablePresence:true});
   await waitSync(client);await liveAccess();
+  if(allowNewStore&&confirmStore){if((await bounded(confirmStore))?.allowed!==true)throw denied();await liveAccess()}
   ui=makeMatrixUiSession(client,secure,makeSecurityCenter(client),{expectedUserId:me,authorize:liveAccess,recoveryKeyAccess:keyAccess,authUpload});
   // The DOM must be cleared immediately upon loss, not merely on the next chat poll.
   opening=false;client.on('sync',onSync);

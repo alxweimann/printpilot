@@ -16,6 +16,9 @@ import {makeSasSession} from './sas-session.mjs';
 import {makeRecoveryKeyAccess} from './recovery-key-access.mjs';
 import {openMatrixDeviceSession,deviceStorePrefix} from './browser-device-session.mjs';
 import {readMatrixAuthorization} from './authorization-db.mjs';
+import {makeMatrixLoginBroker} from './login-broker.mjs';
+import {makeMatrixTokenClient,makeSynapseRevocationClient} from './matrix-server-api.mjs';
+import {reconcileMatrixRevocations} from './revocation.mjs';
 const base=process.env.PP_MATRIX_TEST_URL,secret=process.env.PP_MATRIX_TEST_REGISTRATION;
 if(process.env.PP_MATRIX_DISPOSABLE!=='true'||!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(base||'')||!secret||secret.length<32)throw Error('Local disposable test only');
 logger.setLevel('silent');
@@ -25,10 +28,10 @@ async function raw(path,opts={}){
  const r=await fetch(base+path,{method:opts.method||'GET',headers:{...(opts.token?{Authorization:'Bearer '+opts.token}:{}),...(opts.body?{'content-type':'application/json'}:{})},...(opts.body?{body:JSON.stringify(opts.body)}:{})});
  return {status:r.status,data:await r.json()};
 }
-async function account(name){
+async function account(name,admin=false){
  const password=randomBytes(24).toString('hex'),nonce=(await raw('/_synapse/admin/v1/register')).data.nonce;assert.ok(nonce);
- const mac=createHmac('sha1',secret).update([nonce,name,password,'notadmin'].join('\0')).digest('hex');
- const result=await raw('/_synapse/admin/v1/register',{method:'POST',body:{nonce,username:name,password,admin:false,mac}});assert.equal(result.status,200);
+ const mac=createHmac('sha1',secret).update([nonce,name,password,admin?'admin':'notadmin'].join('\0')).digest('hex');
+ const result=await raw('/_synapse/admin/v1/register',{method:'POST',body:{nonce,username:name,password,admin,mac}});assert.equal(result.status,200);
  // Shared-secret registration issues a provisional login/device; remove it so the actual first device is unambiguous.
  if(result.data.access_token)assert.equal((await raw('/_matrix/client/v3/logout',{method:'POST',token:result.data.access_token,body:{}})).status,200);
  return {name,password};
@@ -116,7 +119,7 @@ try{
  authSql.exec("UPDATE test_module_config SET messenger=1; INSERT INTO users(email,role,initials) VALUES('durable@example.test','user','DU'),('partner@example.test','user','PE'); INSERT INTO test_user_module_grants(email,messenger,updated_by) VALUES ('durable@example.test',1,'test'),('partner@example.test',1,'test')");
  authSql.prepare("INSERT INTO test_matrix_identities(email,matrix_user_id,enabled) VALUES(?,?,1),(?,?,1)").run(email,durableId,'partner@example.test',partner.client.getUserId());
  authSql.prepare("INSERT INTO test_matrix_device_bindings(binding_id,email,matrix_device_id,enabled,expires_at) VALUES(?,?,?,1,unixepoch()+3600)").run(bindingId,email,deviceId);
- const authDb={prepare(source){const stmt=authSql.prepare(source);return {bind(...args){return {async all(){return {results:stmt.all(...args)}}}}}}};
+ const authDb={prepare(source){const stmt=authSql.prepare(source);return {bind(...args){return {async all(){return {results:stmt.all(...args)}},async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}}}}}}};
  const grant=async()=>{const result=await readMatrixAuthorization(authDb,{email,bindingId},{homeserver:'https://matrix.test',serverName:'matrix.test'});return result.allowed?{...result,homeserver:base}:result};
 
  const localPassword='fictional local test passphrase '+randomBytes(8).toString('hex');
@@ -153,6 +156,46 @@ try{
   assert.ok(!(await indexedDB.databases()).some(x=>x.name.startsWith(dbPrefix)));
   assert.equal((await raw('/_matrix/client/v3/account/whoami',{token:durableLogin.access_token})).status,401);
   console.log('PASS: encrypted SDK IndexedDB, exclusive device session, wrong passphrase refused, history reopened, real PrintPilot module-revocation stop, logout and scoped local deletion.');
+  phase='real login broker and remote revocation';
+  const brokerAccount=await account('fictionbroker'),adminAccount=await account('fictionadmin',true);
+  const passwordLogin=async a=> (await raw('/_matrix/client/v3/login',{method:'POST',body:{type:'m.login.password',identifier:{type:'m.id.user',user:a.name},password:a.password}})).data;
+  const source=await passwordLogin(brokerAccount),adminLogin=await passwordLogin(adminAccount);
+  assert.ok(source.access_token&&adminLogin.access_token);
+  const mint=async()=>{
+   const first=await raw('/_matrix/client/v1/login/get_token',{method:'POST',token:source.access_token,body:{}});
+   assert.equal(first.status,401);
+   const second=await raw('/_matrix/client/v1/login/get_token',{method:'POST',token:source.access_token,body:{auth:{type:'m.login.password',identifier:{type:'m.id.user',user:brokerAccount.name},password:brokerAccount.password,session:first.data.session}}});
+   assert.equal(second.status,200);assert.ok(second.data.login_token);return second.data.login_token;
+  };
+  const brokerEmail='broker@example.test';
+  authSql.exec("INSERT INTO users(email,role,initials) VALUES('broker@example.test','user','BR'); INSERT INTO test_user_module_grants(email,messenger,updated_by) VALUES ('broker@example.test',1,'test')");
+  authSql.prepare('INSERT INTO test_matrix_identities(email,matrix_user_id,enabled) VALUES(?,?,1)').run(brokerEmail,source.user_id);
+  const brokerConfig={homeserver:'https://matrix.test',serverName:'matrix.test',appOrigin:'https://printpilot.test'};
+  const matrix=makeMatrixTokenClient({homeserver:base,testOnlyLoopback:true});
+  const broker=makeMatrixLoginBroker(authDb,matrix,brokerConfig);
+  const ctx={email:brokerEmail},begin=await broker.begin(ctx);assert.equal(begin.allowed,true,'begin');
+  const loginToken=await mint();
+  const exchange=await broker.exchange(ctx,{state:begin.state,loginToken});assert.equal(exchange.allowed,true,'exchange');
+  assert.equal(exchange.grant.userId,source.user_id);
+  assert.equal(exchange.grant.allowNewStore,true);
+  assert.equal((await broker.exchange(ctx,{state:begin.state,loginToken})).allowed,false);
+  const bound={...ctx,bindingId:exchange.bindingId};
+  assert.equal((await broker.confirmStore(bound)).allowed,true,'confirm');
+  const again=await broker.begin(bound);assert.equal(again.allowed,true,'begin again');
+  await assert.rejects(matrix.login(loginToken,exchange.grant.deviceId)); // Synapse also refuses token reuse
+  authSql.exec("UPDATE test_user_module_grants SET messenger=0 WHERE email='broker@example.test'");
+  assert.equal((await broker.authorize(bound)).allowed,false);
+  const admin=makeSynapseRevocationClient({homeserver:base,serverName:'matrix.test',adminToken:adminLogin.access_token,testOnlyLoopback:true});
+  assert.deepEqual(await reconcileMatrixRevocations(authDb,admin,brokerConfig),[{email:brokerEmail,status:'revoked'}]);
+  assert.ok([401,403].includes((await raw('/_matrix/client/v3/account/whoami',{token:exchange.grant.accessToken})).status));
+  assert.ok([401,403].includes((await raw('/_matrix/client/v3/account/whoami',{token:source.access_token})).status));
+  assert.equal((await broker.begin(ctx)).allowed,false);
+  authSql.exec("UPDATE test_user_module_grants SET messenger=1 WHERE email='broker@example.test'");
+  assert.equal((await broker.begin(ctx)).allowed,false);
+  assert.equal((await passwordLogin(brokerAccount)).access_token,undefined);
+  await assert.rejects(admin.lockAndRevoke(adminLogin.user_id));
+  console.log('PASS: real single-use Matrix login token, pinned identity/device, store confirmation, account lock and all device tokens revoked.');
+
  }finally{try{if(persistent)await persistent.lock()}finally{authSql.close()}}
  phase='verified devices and recovery';
  const a=await device(alice,'Test workstation'),b=await device(bob,'Test phone'),o=await device(outsider,'Unrelated test device',{signed:false});

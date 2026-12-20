@@ -75,10 +75,10 @@ async function ensureUserGrantsSchema(){
  const q=await schemaQuery('SELECT count(*) AS n FROM test_user_module_grants');
  ensure(Number.isSafeInteger(q[0]?.n)&&q[0].n>=0,'Test-only grants table could not be verified');
 }
-async function smoke(){
+async function smoke(extra=[]){
  for(let retry=0;retry<6;retry++){
   let ok=true;
-  for(const path of ['/','/preview-21','/settings','/settings/users','/settings/accounts','/materials','/purchases','/messenger','/api/v2/test/modules','/api/v2/test/user-modules','/api/v2/test/accounts','/api/v2/jobs','/api/v2/materials','/api/v2/purchases','/api/v2/messenger','/periodicals','/api/v2/periodicals','/personnel','/api/v2/personnel','/adressmanager/','/api/v2/adressmanager/access']){
+  for(const path of ['/','/preview-21','/settings','/settings/users','/settings/accounts','/materials','/purchases','/messenger','/api/v2/test/modules','/api/v2/test/user-modules','/api/v2/test/accounts','/api/v2/jobs','/api/v2/materials','/api/v2/purchases','/api/v2/messenger','/periodicals','/api/v2/periodicals','/personnel','/api/v2/personnel','/adressmanager/','/api/v2/adressmanager/access',...extra]){
    const res=await fetch('https://'+HOST+path,{redirect:'manual',headers:{'CF-Access-Authenticated-User-Email':'spoof@example.test','CF-Access-Jwt-Assertion':'invalid-test-token'}});
    if(![302,303,307,308,401,403].includes(res.status)){ok=false;break}
    if([302,303,307,308].includes(res.status)){const h=res.headers.get('location');if(!h){ok=false;break}const u=new URL(h,'https://'+HOST);if(u.protocol!=='https:'||!u.hostname.endsWith('.cloudflareaccess.com')){ok=false;break}}
@@ -104,7 +104,8 @@ async function main(){
  try{
   const result=spawnSync('npx',['--no-install','wrangler','deploy','--config',file],{stdio:'inherit',env:process.env});
   ensure(!result.error&&result.status===0,'Wrangler deploy failed');
-  await verify();await ensureUserGrantsSchema();await smoke();
+  const assets=fs.readdirSync('adressmanager/dist-protected/adressmanager/assets').map(name=>'/adressmanager/assets/'+name);
+  await verify();await ensureUserGrantsSchema();await smoke(['/adressmanager/AdressManager_InDesign.jsx',...assets]);
   console.log('Updated protected 2.1 worker and reverified Access and test-only grants schema. No reseed or roster/policy change performed.');
  }catch(e){
   await api('/workers/scripts/'+W+'/subdomain',{method:'POST',body:{enabled:false,previews_enabled:false}});

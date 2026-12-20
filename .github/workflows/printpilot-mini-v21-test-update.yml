@@ -15,6 +15,7 @@ jobs:
   update:
     if: github.ref == 'refs/heads/feature/printpilot-mini-v2-1'
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     environment: printpilot-mini-v2-staging
     defaults:
       run:
@@ -28,10 +29,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Validate code and isolation guards
         run: npm test
       - name: Install Wrangler
         run: npm install --no-save --no-package-lock wrangler@4
-      - name: Update verified protected 2.1 worker, account administration, periodicals, personnel and compact responsive timeline navigation
+      - name: Deploy verified protected 2.1 worker with AdressManager
         run: node scripts/v21-test-update.mjs

@@ -132,3 +132,40 @@ der UI-Modulfreigabe). Er benötigt die gepinnten Synapse-Abhängigkeiten
 und muss separat in CI bestätigt werden. Der DOM-Vertragstest ist kein
 echter Browser- oder Mobilgeräte-Systemtest. Kein Hosting beauftragt,
 keine Produktiv- oder Test-Worker-Freigabe ausgelöst.
+
+## 20.12.2026 – interaktive SAS-Geräteverifizierung
+
+Der isolierte Sicherheitsdialog (`matrix/security-view.mjs`) und die neue
+SDK-Sitzungssteuerung (`matrix/sas-session.mjs`) erlauben die Verifizierung
+eines weiteren eigenen Geräts. Das bereits signierte Gerät initiiert die
+Anfrage; am Ziel muss sie ausdrücklich geöffnet und angenommen werden.
+Anschließend werden die vom Matrix-SDK ausgehandelten Emojis und/oder drei
+Zahlen auf beiden Geräten verglichen. Übereinstimmung und Abweichung sind
+getrennte Aktionen; es gibt keine automatische Bestätigung. Erfolgreich ist
+der Vorgang erst nach SDK-Bestätigung und tatsächlicher Cross-Signing-
+Vertrauensprüfung beider Geräte. Eine andere Gegenstelle, unbekannte Anfragen
+oder ein Wechsel des Geräts während der Anfrage führen zum Abbruch. Beim
+Schließen wird die laufende Verifizierung abgebrochen, der Code verschwindet.
+Alle UI-Aktionen durchlaufen weiterhin die identitätsgebundene Modulprüfung.
+Der Dialog bleibt in der isolierten Matrix-Shell, ohne Worker-/D1-/Demo-Pfad.
+
+Technische SDK-Besonderheit: Das Rust-SDK meldet die Geräte-ID der Gegenstelle
+bei neuen ausgehenden Anfragen unter Umständen erst nach Annahme. Bis dahin
+wird die Anfrage an die explizit gewählte Geräte-ID gebunden und es werden
+keine Vergleichsaktionen angeboten. Der SAS-Methodencheck nutzt das vom
+Rust-SDK implementierte `otherPartySupportsMethod` statt des bei dieser
+Version nicht implementierten `methods`-Getters.
+
+**Validierung:** 143/143 lokale Node-Tests (einschließlich SAS-Steuerung,
+Abbruch/abweichender Code, Fremdgerät, verzögert auftauchender Geräte-ID und
+DOM-Vertrag der Sicherheitsoberfläche). Der echte temporäre Synapse-1.167.1-
+Integrationstest mit Matrix SDK 45.4.0 ist zusätzlich vollständig bestanden:
+zwei verschiedene Testgeräte verglichen echte SDK-SAS-Codes und bestätigten
+beide, Cross-Signing bestätigt; außerdem verschlüsselte Direkt-/Gruppen-
+Nachrichten, unberechtigte Geräte und Konten, Recovery auf Ersatzgerät,
+Geräteentzug mit interaktiver Authentifizierung und gesperrte Klartext-Räume.
+Der Test wurde ausschließlich lokal mit fiktiven Konten ausgeführt, ohne
+Hosting oder Cloudflare-Deployment. Die DOM-Tests ersetzen keinen Browser-
+oder Mobilgeräte-Systemtest. Interaktive Recovery-/Ersteinrichtung samt
+sicherer Browser-Session (IndexedDB, Kontenzuordnung, Rechteentzug) und
+Geräteentzug-Oberfläche sind weiterhin offen; kein produktiver Einsatz.

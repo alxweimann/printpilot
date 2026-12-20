@@ -5,7 +5,7 @@ function fixture(){
  let confirmed=0,resolve;
  const done=new Promise(r=>{resolve=r});
  const verifier={verify:()=>done,getShowSasCallbacks:()=>({sas:{decimal:[1234,2345,3456]},confirm:async()=>{confirmed++;resolve()},mismatch:()=>resolve()}),getReciprocateQrCodeCallbacks:()=>null};
- const request={isSelfVerification:true,otherUserId:'@a:local',otherDeviceId:'B',pending:true,methods:['m.sas.v1'],startVerification:async()=>verifier,generateQRCode:async()=>new Uint8ClampedArray([1]),cancel:async()=>{request.pending=false;resolve()}};
+ const request={isSelfVerification:true,otherUserId:'@a:local',otherDeviceId:'B',pending:true,otherPartySupportsMethod:m=>m==='m.sas.v1',startVerification:async()=>verifier,generateQRCode:async()=>new Uint8ClampedArray([1]),cancel:async()=>{request.pending=false;resolve()}};
  return {request,confirmed:()=>confirmed};
 }
 test('rejects unexpected peer',()=>{const {request}=fixture();assert.throws(()=>makeVerificationFlow(request,'@a:local','C'))});

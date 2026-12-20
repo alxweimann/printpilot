@@ -2,6 +2,7 @@
 // check and the corresponding Matrix identity. This module is not a login provider.
 import {makeChatModel} from './chat-model.mjs';
 import {makeRecovery} from './recovery.mjs';
+import {makeSasSession} from './sas-session.mjs';
 const denied=()=>Error('Messenger-Zugriff nicht bestätigt.');
 const domain=id=>id.slice(id.indexOf(':')+1);
 const validId=id=>typeof id==='string'&&/^@[a-z0-9._=+\/-]+:[a-z0-9.-]+(?::\d+)?$/i.test(id);
@@ -9,7 +10,8 @@ export function makeMatrixUiSession(client,secure,security,{expectedUserId,autho
  const me=client.getUserId();
  if(!validId(me)||me!==expectedUserId||typeof authorize!=='function')throw denied();
  const model=makeChatModel(client,secure,security);
- let closed=false,recovery;
+ let closed=false,recovery,sas;
+ const verification=()=>sas??=makeSasSession(client);
  const keys=()=>recovery??=makeRecovery(client);
  async function access(){
   if(closed)throw denied();
@@ -97,6 +99,17 @@ export function makeMatrixUiSession(client,secure,security,{expectedUserId,autho
   },
   async setupRecovery(confirmSaved){await access();return keys().setup(async key=>{await access();const confirmed=await confirmSaved(key);await access();return confirmed})},
   async restoreRecovery(){await access();return keys().restore()},
-  close(){closed=true}
+  verification:Object.freeze({
+   list:async()=>{await access();return verification().list()},
+   request:async id=>{await access();return verification().request(id)},
+   select:async id=>{await access();return verification().select(id)},
+   state:async()=>{await access();return verification().state()},
+   accept:async()=>{await access();return verification().accept()},
+   start:async()=>{await access();return verification().start()},
+   confirm:async()=>{await access();return verification().confirm()},
+   mismatch:async()=>{await access();return verification().mismatch()},
+   cancel:async()=>{if(sas)await sas.cancel()}
+  }),
+  close(){closed=true;if(sas)sas.cancel().catch(()=>{})}
  });
 }

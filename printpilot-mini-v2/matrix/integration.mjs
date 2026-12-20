@@ -9,6 +9,7 @@ import {makeEncryptedClient} from './e2ee-client.mjs';
 import {makeSecurityCenter} from './security-center.mjs';
 import {makeChatModel} from './chat-model.mjs';
 import {makeMatrixUiSession} from './ui-session.mjs';
+import {makeSasSession} from './sas-session.mjs';
 const base=process.env.PP_MATRIX_TEST_URL,secret=process.env.PP_MATRIX_TEST_REGISTRATION;
 if(process.env.PP_MATRIX_DISPOSABLE!=='true'||!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(base||'')||!secret||secret.length<32)throw Error('Local disposable test only');
 logger.setLevel('silent');
@@ -81,6 +82,27 @@ try{
  const recoveredText='Fictional recovered device message '+randomBytes(12).toString('hex');
  const recoveredSent=await a.secure.sendText(id,recoveredText);
  await until(async()=>{const e=eventIn(restored.client,id,recoveredSent.event_id);return e&&await restored.secure.readText(id,e)===recoveredText},'recovered device decryption');
+ phase='interactive SAS on a new smartphone';
+ const phone=await device(bob,'SAS smartphone',{signed:false});
+ const outgoing=makeSasSession(b.client),incoming=makeSasSession(phone.client);
+ await until(async()=>{const info=await b.crypto.getUserDeviceInfo([b.client.getUserId()],true);return info.get(b.client.getUserId())?.has(phone.client.getDeviceId())},'SAS device visible');
+ try{
+  await outgoing.request(phone.client.getDeviceId());
+  const invite=await until(async()=> (await incoming.list()).find(r=>r.incoming&&r.deviceId===b.client.getDeviceId()),'incoming SAS request');
+  await incoming.select(invite.id);
+  assert.equal((await incoming.state()).stage,'accept');await incoming.accept();
+  await until(async()=> (await outgoing.state())?.stage==='start','SAS ready');
+  await outgoing.start();
+  const [left,right]=await Promise.all([until(async()=>{const s=await outgoing.state();return s?.stage==='compare'&&s},'SAS source code'),until(async()=>{const s=await incoming.state();return s?.stage==='compare'&&s},'SAS target code')]);
+  assert.ok(left.decimal||left.emoji);
+  assert.deepEqual(left.decimal,right.decimal);assert.deepEqual(left.emoji,right.emoji);
+  assert.equal((await phone.crypto.getDeviceVerificationStatus(phone.client.getUserId(),phone.client.getDeviceId()))?.signedByOwner,false);
+  // Automated test compares two real SDK challenges, then explicitly confirms both.
+  await Promise.all([outgoing.confirm(),incoming.confirm()]);
+  await until(async()=> (await outgoing.state())?.stage==='verified','SAS source confirmed');
+  await until(async()=> (await incoming.state())?.stage==='verified','SAS target confirmed');
+  console.log('PASS: real two-device SAS challenges, explicit confirmation and cross-signing.');
+ }finally{await Promise.allSettled([outgoing.cancel(),incoming.cancel()])}
  phase='security center and remote device removal';
  const center=makeSecurityCenter(b.client);
  assert.equal((await center.status()).ready,true);

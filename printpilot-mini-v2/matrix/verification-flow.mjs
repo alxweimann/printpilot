@@ -19,7 +19,7 @@ export function makeVerificationFlow(request, userId, deviceId){
  }
  return Object.freeze({
   async accept(){ensure();if(request.initiatedByMe)throw Error('Not an incoming request');await request.accept()},
-  async startSas(){ensure();if(active||!request.methods.includes('m.sas.v1'))throw Error('SAS unavailable');return attach(await request.startVerification('m.sas.v1'))},
+  async startSas(){ensure();if(active||!request.otherPartySupportsMethod('m.sas.v1'))throw Error('SAS unavailable');return attach(await request.startVerification('m.sas.v1'))},
   async generateQr(){ensure();if(active)throw Error('Verification already started');const data=await request.generateQRCode();if(!data)throw Error('QR unavailable');return data},
   async scanQr(bytes){ensure();if(active||!(bytes instanceof Uint8ClampedArray)||!bytes.length)throw Error('Invalid QR input');return attach(await request.scanQRCode(bytes))},
   follow(){ensure();if(!request.verifier)throw Error('No active verifier');return attach(request.verifier)},

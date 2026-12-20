@@ -1,3 +1,4 @@
+import {mountSecurityView} from './security-view.mjs';
 // Reuses PrintPilot's existing chat HTML/CSS (matrixMessengerHtml). No Worker API,
 // no mock chat fallback, no access tokens or recovery keys in browser storage.
 export function mountMatrixMessenger(doc,session){
@@ -111,18 +112,10 @@ export function mountMatrixMessenger(doc,session){
  const read=btn('Gelesen',async()=>{if(!active||!messages.length||doc.hidden||busy||stopped)return;const id=active;try{await session.markRead(id,messages.at(-1).id);await refresh()}catch{fail()}});
  $('chatHead').append(read);
  const dialog=el('dialog');dialog.setAttribute('aria-label','Geräte und Sicherheit');doc.body.append(dialog);
- $('matrixSecurity').onclick=async()=>{
-  dialog.replaceChildren(el('h2','','Geräte & Sicherheit'),el('p','','Gerätestatus wird geprüft …'),btn('Schließen',()=>dialog.close()));dialog.showModal();
-  try{
-   const [status,devices]=await Promise.all([session.status(),session.devices()]);
-   if(stopped||!dialog.open)return;
-   dialog.replaceChildren(el('h2','','Geräte & Sicherheit'),el('p','',status.ready?'Gerät verifiziert und Schlüsselspeicher eingerichtet.':'Gerät noch nicht vollständig eingerichtet.'));
-   for(const d of devices)dialog.append(el('p','participant',d.name+(d.current?' · Dieses Gerät':'')+(d.signed?' · Verifiziert':' · Nicht verifiziert')));
-   dialog.append(btn('Schließen',()=>dialog.close()));
-  }catch{dialog.replaceChildren(el('p','','Zugriff nicht bestätigt.'),btn('Schließen',()=>dialog.close()));fail()}
- };
+ const securityView=mountSecurityView(doc,dialog,session,{onError:fail,onChanged:refresh});
+ $('matrixSecurity').onclick=()=>securityView.open();
  const timer=setInterval(()=>{if(!doc.hidden)refresh()},2000);
  const onVisible=()=>{if(!doc.hidden)refresh()};doc.addEventListener('visibilitychange',onVisible);
  fail();const ready=refresh();
- return Object.freeze({ready,refresh,close(){stopped=true;clearInterval(timer);doc.removeEventListener('visibilitychange',onVisible);session.close();dialog.close();dialog.remove();fail();$('matrixSecurity').disabled=true}});
+ return Object.freeze({ready,refresh,close(){stopped=true;clearInterval(timer);doc.removeEventListener('visibilitychange',onVisible);securityView.dispose();session.close();dialog.remove();fail();$('matrixSecurity').disabled=true}});
 }

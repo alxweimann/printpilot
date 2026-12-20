@@ -51,7 +51,7 @@ class ServiceTests(unittest.TestCase):
         return self.request('POST', path, self.pdf if body is None else body, {'Content-Type':'application/pdf'})
 
     def test_assets(self):
-        for path in ('/', '/app.js', '/style.css', '/overlay.mjs', '/color_ui.mjs'):
+        for path in ('/', '/app.js', '/style.css', '/overlay.mjs', '/color_ui.mjs', '/bleed_ui.mjs'):
             status, body, headers = self.request('GET', path)
             self.assertEqual(status, 200)
             self.assertTrue(body)
@@ -134,6 +134,17 @@ class ServiceTests(unittest.TestCase):
         req['token']=draft['token'];req['approve']=True;status,body,_=post('/api/pdf-color-apply');self.assertEqual(status,200,body[:400])
         with zipfile.ZipFile(io.BytesIO(body)) as z:
             self.assertNotIn('/GTS_PDFXVersion',PdfReader(io.BytesIO(z.read('corrected.pdf'))).metadata)
+
+    def test_bleed_plan_preview_and_approved_download(self):
+        from pypdf.generic import NameObject as N, RectangleObject as Rect, DecodedStreamObject as Stream
+        writer=PdfWriter();page=writer.add_blank_page(80,60);page[N('/TrimBox')]=Rect([0,0,80,60]);content=Stream();content.set_data(b'0 0 1 rg 0 0 80 60 re f 1 0 0 rg 0 0 20 20 re f');page[N('/Contents')]=writer._add_object(content);buffer=io.BytesIO();writer.write(buffer);data=buffer.getvalue();req={'mode':'mirror','source':hashlib.sha256(data).hexdigest(),'margins':[2,3,2,3]}
+        def post(path):return self.post(path+'?'+urlencode({'request':json.dumps(req)}),data)
+        status,body,_=post('/api/bleed-plan');self.assertEqual(status,200,body);draft=json.loads(body);self.assertEqual(len(draft['plan']['actions'][0]['bands']),8);req['token']=draft['token'];self.assertEqual(post('/api/bleed-apply')[0],400)
+        if shutil.which('pdftoppm'):
+            status,body,headers=post('/api/bleed-preview');self.assertEqual(status,200,body[:300]);self.assertEqual(headers['Content-Type'],'image/png');self.assertTrue(body.startswith(b'\x89PNG'))
+        req['approve']=True;status,body,_=post('/api/bleed-apply');self.assertEqual(status,200,body[:300])
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            audit=json.loads(z.read('bleed-report.json'));self.assertEqual(audit['output_sha256'],hashlib.sha256(z.read('corrected.pdf')).hexdigest());self.assertEqual(audit['source_sha256'],req['source']);self.assertFalse(audit['artwork_coverage_verified']);self.assertFalse(audit['production_approved'])
 
     def test_invalid_page(self):
         self.assertEqual(self.post('/api/preview?page=3')[0], 422)

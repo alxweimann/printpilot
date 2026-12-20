@@ -297,3 +297,56 @@ wurden eingegrenzt:
   Tint-Funktionstyp und reservierte Namen `/All` bzw. `/None`. Tint-Funktionen
   werden nicht ausgewertet, und Sonderfarben werden noch nicht in Prozessfarben
   konvertiert (kein automatischer Verlust von Schmuckfarben). RIP-TAC bleibt offen.
+
+## Phase 5: Bleed Engine (erste Version)
+
+Im Viewer **Beschnittzugabe**: Verfahren wählen, links/oben/rechts/unten in mm
+festlegen (bezogen auf die angezeigte Seitenrotation), alle/aktuelle Seiten oder
+individuell gewählte Seiten planen. Im Browser werden bis zu 70 individuelle
+Seitenwertsätze pro Anfrage unterstützt; CLI erlaubt alle gewählten Seiten bis
+zum allgemeinen Seitenlimit. Wertebereich pro Rand zunächst 0–30 mm.
+
+- **Nur Box definieren:** Zielrechteck aus expliziter TrimBox + gewünschtem
+  Beschnitt berechnen; bestehende deklarierte BleedBox nicht verkleinern. Die
+  neue BleedBox muss vollständig in vorhandener MediaBox und CropBox liegen.
+  Es wird kein neuer Bildinhalt erzeugt; vorhandener Motivbeschnitt ist nicht
+  nachgewiesen.
+- **Rand spiegeln:** Nur eindeutige Geometrie, bei der MediaBox und CropBox der
+  TrimBox (ohne deklarierte BleedBox) bzw. dem vorhandenen deklarieren
+  Beschnittrahmen entsprechen. Bestehende Randbereiche bleiben geschützt.
+  Fehlende vier Randflächen und Ecken werden anhand des vorhandenen geschützten
+  Inhalts über geclippte, reflektierte Form-XObjects synthetisch ergänzt. Kein
+  Rasterisieren, keine Skalierung, keine Änderung der TrimBox. Ist vorhandenes
+  Artwork außerhalb des geschützten Rechtecks mehrdeutig (z. B. Schnittmarken),
+  wird die Seite übersprungen. Explizite ArtBox bleibt erhalten; eine nicht
+  definierte ArtBox folgt standardmäßig dem CropBox-Ersatzwert.
+- **Vorschau:** Plan-Hash erneut prüfen und temporäre PDF-Kopie rendern, links das
+  Original, rechts die vorgeschlagene Seite bei gleicher Rasterauflösung.
+  Vorschau speichert keine dauerhafte PDF; sie ersetzt keine Motivprüfung.
+- **Freigabe:** Nur nach ausdrücklicher Bestätigung ZIP mit `corrected.pdf` und
+  `bleed-report.json` ausgeben. Original-Hash, vier Ränder, Seitenrotation,
+  UserUnit, ursprüngliche/neue Boxen, Spiegelmatrizen und Clip-Rechtecke werden
+  protokolliert. Originale Inhaltsstreams und Ressourcen, generierte Formdaten,
+  unveränderte Seiten und Geometrie werden anschließend verglichen.
+
+CLI:
+
+    python bleed.py plan original.pdf mirror --margins 3 3 3 3 > plan.json
+    python bleed.py apply original.pdf plan.json corrected.pdf bleed-report.json --approve
+
+Optionen `--pages 1 3`, `--per-page '{"1":[3,2,3,2],"3":[5,5,5,5]}'` und
+`box_only` statt `mirror`. Für PDF/X-Deklarationen oder nicht sicher prüfbares XMP
+ist `--working-copy` mit der bereits beschriebenen expliziten nicht zertifizierten
+Metadatenbehandlung erforderlich.
+
+**Grenzen:** synthetisch gespiegelt ist nicht gleich tatsächlich vorhandener,
+professionell gestalteter Motivbeschnitt. Weißflächen, Text am Rand, wichtige
+Motivdetails sowie Übergänge an zuvor vorhandenen Beschnittkanten können
+ungeeignet sein. Keine Bilderkennung, Content-Aware-Erweiterung oder separate
+intelligente Flächenfortsetzung. Transparenzgruppen, ExtGState, Muster, Shadings,
+Masken, Type3 und andere nicht sicher interpretierbare Inhalte werden derzeit
+abgelehnt/übersprungen. Der Raster-Regressionstest prüft für eine asymmetrisch
+bemalte Testseite den unveränderten Endformatbereich und den gespiegelten Rand;
+keine allgemeine Garantie der Pixelidentität für beliebige Kunden-PDFs. Keine
+PDF/X-Zertifizierung und keine Druckfreigabe. Der Browser-End-to-End-Test steht
+weiterhin aus; der HTTP-Plan/Vorschau/Download-Ablauf ist automatisiert getestet.

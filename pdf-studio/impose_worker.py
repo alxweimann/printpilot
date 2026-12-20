@@ -25,7 +25,11 @@ def main():
             r=subprocess.run([exe,'-f',str(side),'-l',str(side),'-singlefile','-scale-to','1600','-png',str(output),str(root/'impose-preview')],capture_output=True,timeout=25)
             if r.returncode or not (root/'impose-preview.png').is_file():raise ValueError('sheet preview failed')
         else:
-            with zipfile.ZipFile(root/'impose.zip','w',compression=zipfile.ZIP_DEFLATED) as z:z.write(output,'imposed.pdf');z.write(audit,'impose-report.json')
+            with zipfile.ZipFile(root/'impose.zip','w',compression=zipfile.ZIP_DEFLATED) as z:
+                z.write(output,'imposed.pdf');z.write(audit,'impose-report.json')
+                if plan['kind']=='cut_stack':
+                    from cutstack import export_map
+                    table=root/'cut-stack-map.csv';export_map(plan,table);z.write(table,table.name)
         print(json.dumps({'created':True}))
     except (OSError,ValueError,TypeError,KeyError,AttributeError,ArithmeticError,subprocess.TimeoutExpired) as e:parser.exit(2,f'Imposition stopped: {e}\n')
 

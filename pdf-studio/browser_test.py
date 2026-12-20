@@ -102,6 +102,18 @@ def main():
                 tab.locator('#imposePlan').click()
                 expect(tab.locator('#imposeStatus')).to_contain_text('sizes must match',timeout=20000)
                 expect(tab.locator('#imposeApply')).to_be_disabled()
+                tab.locator('#imposeMethod').select_option('cut_stack')
+                tab.locator('#imposeDuplex').select_option('single')
+                tab.locator('#imposeStart').fill('1')
+                tab.locator('#imposeEnd').fill('1')
+                tab.locator('#imposePlan').click()
+                expect(tab.locator('#imposeSummary')).to_contain_text('1 Datensätze',timeout=20000)
+                tab.locator('#imposePreview').click()
+                expect(tab.locator('#imposePreviewImage')).to_be_visible(timeout=20000)
+                tab.locator('#imposeApprove').check()
+                with tab.expect_download(timeout=90000) as downloaded:
+                    tab.locator('#imposeApply').click()
+                assert downloaded.value.suggested_filename.endswith('-cut-stack.zip')
                 if os.environ.get('VIEWER_SCREENSHOT'): tab.screenshot(path=os.environ['VIEWER_SCREENSHOT'])
                 assert not errors, errors
                 browser.close()

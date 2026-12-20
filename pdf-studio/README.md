@@ -464,3 +464,83 @@ Keine RIP-/Druckmaschinenfreigabe. Maschinenbedingte Wende- und
 Greiferkonventionen vor der Produktion prüfen; komplexe Transparenzen
 bleiben wie in Phase 6a ausgeschlossen. Browser-E2E bleibt ohne
 funktionsfähiges Chromium im aktuellen Executor offen.
+
+## Phase 6c: Cut & Stack für variable Druckdaten
+
+Mehrseitige **bereits personalisierte PDF**, wählbarer zusammenhängender
+Seitenbereich, ein- oder zweiseitige Datensätze. Bei zweiseitigen Daten
+bilden immer zwei aufeinanderfolgende PDF-Seiten ein Paar (V/R). Ein
+ungerader Bereich wird abgelehnt. Leere, ausdrücklich vorhandene PDF-Seiten
+mit gültiger TrimBox können Teil eines Datensatzes sein; sie gelten nicht
+als fehlender Restnutzen. Ein Restnutzen ohne Datensatz erhält dagegen
+gar keinen Artwork-Form-XObject. Die tatsächliche Quellseitenzuordnung
+ist im Plan und CSV eindeutig ausgewiesen.
+
+Cut & Stack verwendet nur einheitlich gedrehte, schneidbare Raster.
+Automatik vergleicht 0° und 90°, vorhandene Einstellungen für Bogenränder,
+Beschnitt, Zwischenschnitt, Marken, Laufrichtung und getrennten Widerdruck
+gelten weiterhin. Die Geometrie aller ausgewählten Quellseiten wird vor
+dem Export geprüft (identisches angezeigtes Endformat, verfügbarer
+Beschnitt, keine Skalierung). Nicht unterstützte Grafiktypen und
+ungültige Geometrie stoppen den gesamten Plan; keine Datensätze still
+übersprungen. Eine gemeinsame Druckform ist in diesem Verfahren nicht
+verfügbar.
+
+Beispiel: 10 Datensätze, 4 Nutzen, maximal 100 Bogen je Schneidestapel.
+Die Daten auf drei Bogen lauten (Zeilen = Bogen, Spalten = Teilstapel):
+   
+    1  4  7  10
+    2  5  8  -
+    3  6  9  -
+
+Nach dem Schneiden werden die Teilstapel in der festgelegten Reihenfolge
+zusammengetragen: 1–3, 4–6, 7–9, 10. Leere Restnutzen aussortieren;
+vorhandene leere Quellseiten hingegen gehören weiterhin zum Datensatz.
+Physischer Stapel: Bogenposition 1 oben. PDF-Bogenreihenfolge kann je
+Schneidestapel umgekehrt werden, wenn die Druckerauslage das verlangt.
+Den tatsächlichen Drucker-/Finisher-Ablagestapel immer mit einem Muster
+prüfen. Bei Duplex bleiben V/R jedes Bogens benachbarte PDF-Seiten.
+
+Für große Auflagen kann der Schneidestapel begrenzt werden; die Engine
+teilt in getrennte, in aufsteigender Datensatzfolge abzuschließende
+Chargen. Der letzte Stapel enthält nur so viele Bogen wie erforderlich.
+Zeilen- oder spaltenweises Zusammentragen beginnt links oben auf dem
+Schöndruck. Alle Bogen verwenden dieselben Schnittpositionen/Marken,
+auch wenn der letzte Stapel nicht voll belegt ist. Kein automatischer
+Schneidemaschinen-Steuercode.
+
+JSON-Optionen für `impose.py plan` oder dieselben HTTP-Endpunkte:
+
+    {"mode":"cut_stack","start_page":1,"end_page":100,
+     "record_sides":1,"stack_height":100,"slot_order":"row",
+     "sheet_order":"ascending","sheet_mm":[450,320],
+     "margins_mm":[5,5,5,10],"bleed_mm":3,"gap_mm":[0,0],
+     "rotation":"0","grid":[2,2]}
+
+Alternativen: `record_sides:2` mit `turn:"left_right"` oder
+`"top_bottom"`, optional `back_offset_mm:[0,0]`;
+`slot_order:"column"`; `sheet_order:"descending"`; ohne festes Raster
+`rotation:"auto"`. Optionen für Marken, Laufrichtung und PDF/X-Arbeitskopie
+entsprechen Phase 6b. Alle geometrischen Optionen wirken auf den
+gesamten Auftrag.
+
+Browser-UI: Verfahren Cut & Stack, Seitenbereich, Stapelhöhe, Schnitt-
+und PDF-Ausgabereihenfolge, Anzahl Datensätze/Bogen/Stapel/Restnutzen,
+Datensatznummern im Bogenplan, auswählbare PDF-Bogenseiten und deren
+tatsächliche Rastervorschau. ZIP enthält `imposed.pdf`,
+`impose-report.json`, zusätzlich `cut-stack-map.csv` (UTF-8 BOM,
+Semikolon, Quellen-/Ausgabeseiten, Teilstapel, Datensatz, Koordinaten).
+
+Die Software simuliert das Zusammenführen der Teilstapel und prüft
+die Vollständigkeit jeder ausgewählten Quellseite genau einmal.
+Zusätzlich werden die generierten Form-Inhalte/Ressourcen, die
+tatsächlichen Platzierungsbefehle, Marken, Bogenboxen und Metadaten
+nachgeprüft. Ein Rastertest vergleicht vier unterschiedliche
+Originalseiten mit ihren jeweiligen Nutzen auf dem Ergebnisbogen.
+Belastungstest: 1000 einfache Testseiten, 4 Nutzen, 250 Bogen,
+3 Schneidestapel, erfolgreich exportiert. Die derzeitige lokale
+Sicherheitsgrenze bleibt **1000 PDF-Quellseiten und 100 MB**, nicht
+industrielle Millionen-Datensatz-Skalierung. Keine Datengenerierung
+aus CSV/XLSX und kein formales PDF/VT-/FreeForm-Handling; die Eingabe
+muss als fertige PDF vorliegen. Browser-E2E-Skript erweitert; der
+lokale Chromium-Programmstart ist weiterhin nicht möglich.

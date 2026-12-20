@@ -91,6 +91,22 @@ class ServiceTests(unittest.TestCase):
         status,body,_=call('apply',{**req,'approve':True});self.assertEqual(status,200,body[:300])
         with zipfile.ZipFile(io.BytesIO(body)) as z:
             p=z.read('imposed.pdf');audit=json.loads(z.read('impose-report.json'));self.assertEqual(audit['output_sha256'],hashlib.sha256(p).hexdigest());self.assertEqual(len(PdfReader(io.BytesIO(p)).pages),2)
+    @unittest.skipUnless(shutil.which('pdftoppm'), 'Poppler missing')
+    def test_cut_stack_http_plan_preview_and_csv_zip(self):
+        from pypdf.generic import DecodedStreamObject
+        w=PdfWriter()
+        for i in range(10):
+            page=w.add_blank_page(80,60);page[NameObject('/TrimBox')]=RectangleObject((0,0,80,60))
+            stream=DecodedStreamObject();stream.set_data(f'{i/10} 0 0 rg 0 0 80 60 re f'.encode());page[NameObject('/Contents')]=w._add_object(stream)
+        out=io.BytesIO();w.write(out);pdf=out.getvalue()
+        req={'source':hashlib.sha256(pdf).hexdigest(),'options':{'mode':'cut_stack','start_page':1,'end_page':10,'record_sides':2,'turn':'left_right','sheet_mm':[100,100],'margins_mm':[5,5,5,10],'bleed_mm':0,'gap_mm':[2,2],'rotation':'0','grid':[2,2]}}
+        call=lambda stage,r:self.post('/api/impose-'+stage+'?'+urlencode({'request':json.dumps(r)}),pdf)
+        status,body,_=call('plan',req);self.assertEqual(status,200,body[:300]);draft=json.loads(body);req['token']=draft['token'];self.assertEqual(draft['plan']['sheet_count'],2);self.assertEqual(draft['plan']['blank_slots'],3)
+        status,body,_=call('preview',{**req,'preview_side':4});self.assertEqual(status,200,body[:300]);self.assertTrue(body.startswith(b'\x89PNG'))
+        self.assertEqual(call('apply',req)[0],400)
+        status,body,_=call('apply',{**req,'approve':True});self.assertEqual(status,200,body[:300])
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            p=z.read('imposed.pdf');self.assertEqual(len(PdfReader(io.BytesIO(p)).pages),4);self.assertIn('cut-stack-map.csv',z.namelist());self.assertEqual(len(z.read('cut-stack-map.csv').decode('utf-8-sig').splitlines()),9)
     def test_inspection(self):
         status, body, _ = self.post('/api/inspect?width=210&height=297')
         self.assertEqual(status, 200)

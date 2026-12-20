@@ -6,7 +6,7 @@ from pypdf import PdfReader,PdfWriter
 from pypdf.generic import NameObject as N,DictionaryObject as Dict,RectangleObject as Rect,DecodedStreamObject as Stream,NumberObject as Num
 from geometry import mm_to_pt,pt_to_mm
 from inspection import inspect_pdf,contains,decimal,MAX_BYTES
-from correction import ensure_supported,signature,digest,same_box
+from correction import ensure_supported,signature,digest,same_box,is_proven_blank
 from pdf_color import metadata_actions,metadata_fingerprint,res,copy_dict
 from bleed import check_artwork,fmt,strings,rect
 from impose_marks import inset,reflect_box,reserve,mark_plan,reflected_marks,symmetric_marks,registration_space,mark_commands
@@ -138,14 +138,19 @@ def source_record(g):
 def side_record(g,placements,marks,side,other=None):
     return {'side':side,**source_record(g),'sources':[source_record(g)]+([source_record(other)] if other else []),'placements':placements,'marks':marks}
 
-def make_plan(source,options):
-    o=normalize(options);report=inspect_pdf(source);front=page_geometry(report,o['page'],D(o['bleed_mm']))
+def make_plan(source,options,*,allow_blank=False,inspection=None):
+    if isinstance(options,dict) and options.get("mode")=="cut_stack":
+        from cutstack import make_plan as cutstack_plan
+        return cutstack_plan(source,options)
+    o=normalize(options);report=inspection if inspection is not None else inspect_pdf(source);front=page_geometry(report,o['page'],D(o['bleed_mm']))
     back=page_geometry(report,o['back_page'],D(o['bleed_mm'])) if 'back_page' in o else None
     if back and any(abs(a-b)>EPS for a,b in zip(front['size'],back['size'])):raise ValueError('front and back displayed TrimBox sizes must match; no scaling')
     with Path(source).open('rb') as f:
         reader=PdfReader(f,strict=True);ensure_supported(reader);meta=metadata_actions(reader,o['metadata_policy'])
         for g in (front,back):
-            if g:check_artwork(reader.pages[g['page']-1],reader,reserved_name=False)
+            if g:
+                page=reader.pages[g['page']-1]
+                if not (allow_blank and is_proven_blank(page)):check_artwork(page,reader,reserved_name=False)
         if set(reader.root_object)-{'/Type','/Pages','/OutputIntents','/Metadata','/Version','/Lang'}:raise ValueError('unsupported catalog features for imposition')
     sw,sh=map(D,o['sheet_mm']);ml,mt,mr,mb=map(D,o['margins_mm']);gx,gy=map(D,o['gap_mm'])
     safe=(ml,mb,sw-mr,sh-mt);shared=safe
@@ -197,9 +202,17 @@ def make_plan(source,options):
     tw,th=front['size'];util=100*tw*th*len(placements)/(sw*sh)
     return {'version':2,'kind':'step_repeat','options':o,'source_sha256':report['source_sha256'],'source_trim_mm':strings((tw,th)),'source_clip_pdf':strings(front['clip']),'source_rotation':front['rotation'],'source_user_unit':str(front['unit']),'metadata_changes':meta,'algorithm':algorithm,'fit_tolerance_mm':str(EPS),'placements':placements,'count':len(placements),'finished_per_sheet':len(placements),'trim_utilization_percent':str(util.quantize(D('.01'))),'shared_printable_mm':strings(shared),'sides':sides,'artwork_coverage_verified':False,'production_approved':False,'requires_explicit_approval':True}
 
+def resource_name(plan,side,page):
+    if plan['kind']=='cut_stack':return '/PPSource'+str(page)
+    return '/PPImposeSource' if page==side['page'] else '/PPImposeBack'
+
+def artwork_bytes(page):
+    content=page.get_contents()
+    return content.get_data() if content is not None else b''
+
 def commands(plan,side=None):
     side=side or plan['sides'][0]
-    return b''.join(('q\n'+' '.join(fmt(v) for v in p['matrix'])+' cm\n'+('/PPImposeSource' if p['page']==side['page'] else '/PPImposeBack')+' Do\nQ\n').encode() for p in side['placements'])+mark_commands(side['marks'],plan['options']['marks'])
+    return b''.join(('q\n'+' '.join(fmt(v) for v in p['matrix'])+' cm\n'+resource_name(plan,side,p['page'])+' Do\nQ\n').encode() for p in side['placements'])+mark_commands(side['marks'],plan['options']['marks'])
 
 def requires_registration(plan,side):
     return any(m['kind']=='registration' or plan['options']['marks']['crop_color']=='registration' for m in side['marks']['segments'])
@@ -219,8 +232,8 @@ def apply(source,plan,output,audit,approved=False):
                 objects=Dict()
                 for j,src in enumerate(side['sources']):
                     page=writer.pages[src['page']-1]
-                    form=Stream();form.set_data(page.get_contents().get_data());form.update(Dict({N('/Type'):N('/XObject'),N('/Subtype'):N('/Form'),N('/FormType'):Num(1),N('/BBox'):Rect(rect(src['source_clip_pdf'])),N('/Resources'):copy_dict(res(page))}))
-                    objects[N('/PPImposeSource' if j==0 else '/PPImposeBack')]=writer._add_object(form.flate_encode())
+                    form=Stream();form.set_data(artwork_bytes(page));form.update(Dict({N('/Type'):N('/XObject'),N('/Subtype'):N('/Form'),N('/FormType'):Num(1),N('/BBox'):Rect(rect(src['source_clip_pdf'])),N('/Resources'):copy_dict(res(page))}))
+                    objects[N(resource_name(plan,side,src['page']))]=writer._add_object(form.flate_encode())
                 refs.append(objects)
             for i in range(len(writer.pages)-1,-1,-1):writer.remove_page(i,clean=True)
             sw,sh=(mm_to_pt(v) for v in plan['options']['sheet_mm'])
@@ -241,8 +254,8 @@ def apply(source,plan,output,audit,approved=False):
                     if p.rotation or p.user_unit!=1 or any(not same_box((0,0,sw,sh),p[key],1) for key in ('/MediaBox','/TrimBox','/CropBox','/BleedBox')):raise ValueError('output sheet geometry mismatch')
                     if p.get_contents().get_data()!=commands(plan,side):raise ValueError('output placement command mismatch')
                     for j,src in enumerate(side['sources']):
-                        orig=old.pages[src['page']-1];form=res(p)['/XObject']['/PPImposeSource' if j==0 else '/PPImposeBack'].get_object()
-                        if form.get_data()!=orig.get_contents().get_data() or signature(res(form))!=signature(res(orig)) or not same_box(src['source_clip_pdf'],form['/BBox'],src['source_user_unit']):raise ValueError('output artwork verification mismatch')
+                        orig=old.pages[src['page']-1];form=res(p)['/XObject'][resource_name(plan,side,src['page'])].get_object()
+                        if form.get_data()!=artwork_bytes(orig) or signature(res(form))!=signature(res(orig)) or not same_box(src['source_clip_pdf'],form['/BBox'],src['source_user_unit']):raise ValueError('output artwork verification mismatch')
                     if requires_registration(plan,side) and signature(res(p)['/ColorSpace']['/PPRegistration'])!=signature(registration_space()):raise ValueError('registration color mismatch')
                 if metadata_fingerprint(old,meta)!=metadata_fingerprint(new,meta) or (meta['remove_xmp'] and '/Metadata' in new.root_object) or any(k in (new.metadata or {}) for k in meta['remove_info_keys']):raise ValueError('output metadata mismatch')
         report={'plan':plan,'source_sha256':digest(snap),'output_sha256':digest(candidate),'verification':'sheet boxes, form content/resources, placement commands, metadata and source revision verified','production_approved':False}

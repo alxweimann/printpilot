@@ -111,7 +111,7 @@ test('timeline shows actual due date and separately labeled FIX badge for fixed 
  assert.equal(nodes.find(x=>x.cls==='timeline-job-fix').text,'FIX');
  assert.ok(!flatten(bar({...j,fixed:false})).some(x=>x.cls==='timeline-job-fix'));
 });
-test('dark order detail uses a single title, equal status/date and metadata cells, and keeps authorized controls',()=>{
+test('clean dark order detail prioritizes customer and product, preserves metadata and authorized controls',()=>{
  const source=html.split('<script>')[1].split('</script>')[0];
  const fragment=source.slice(source.indexOf('function card(j,detail=false)'),source.indexOf('function monday(now)'));
  const element=(tag,cls,txt='')=>({tag,cls,textContent:txt,children:[],dataset:{},style:{setProperty(){}},append(...nodes){this.children.push(...nodes)},prepend(...nodes){this.children.unshift(...nodes)},setAttribute(){}});
@@ -119,7 +119,9 @@ test('dark order detail uses a single title, equal status/date and metadata cell
  const make=(canCheck,isAdmin)=>maker(element,()=>['#fff','#222','Heute'],()=>['#eee','#111'],(parent,label,value)=>parent.append(element('div','meta',label+' '+value)),s=>s,s=>s,new Map(),canCheck,isAdmin,()=>{},()=>{},()=>{});
  const j={id:'JOB-42',dueDate:'2026-12-22',date:'2026-12-21',fixed:true,status:'In Produktion',customer:'Muster',product:'Flyer',quantity:600,machine:'Iridesse',steps:['Schneiden','Falzen'],hint:'Wichtig',notes:'Notiz'};
  const all=(n)=>[n,...n.children.flatMap(all)];
- const detail=all(make(true,true)(j,true));
+ const root=make(true,true)(j,true),detail=all(root);
+ const content=root.children.find(n=>n.cls==='jobbody');
+ assert.deepEqual(content.children.slice(0,4).map(n=>n.cls),['customer','productline','jobtop','details']);
  assert.ok(!detail.some(n=>n.cls==='jobid'));
  assert.ok(detail.some(n=>n.cls==='status'&&n.textContent==='In Produktion'));
  assert.ok(detail.some(n=>n.cls==='due fixed'&&n.textContent.includes('2026-12-22')&&n.textContent.includes('FIX')));
@@ -137,4 +139,7 @@ test('dark order detail uses a single title, equal status/date and metadata cell
  assert.match(html,/#jobDialog \.detail-title\{position:sticky/);
  assert.match(html,/body\.append\(card\(j,true\)\)/);
  assert.match(html,/#jobDialog \.detail-job \.jobtop\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+ assert.match(html,/#jobDialog \.detail-meta-grid \.meta\{[^}]*background:none/);
+ assert.match(html,/#jobDialog \.comment-content\{background:transparent;border:0/);
+ assert.match(source,/header\.append\(el\("strong","",c\.actor_initials/);
 });

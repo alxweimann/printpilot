@@ -811,3 +811,38 @@ Fräs-, Greif-/Falzüberstand-, Zwischenbeschnitt-, Bundzuwachs- oder
 Fadendickenkorrektur. Keine automatische Montage einzelner Umschlagseiten.
 Das physische Falz- und Bindemuster sowie Rücken/Material müssen vor
 Produktion geprüft werden.
+
+## Phase 6.8 – Individueller Ausschießeditor
+
+`mode:"manual"` ermöglicht freie rechteckige Nutzenpositionen, verschiedene
+PDF-Quellseiten und Drehungen 0/90/180/270 Grad ohne Skalierung.
+
+```json
+{"mode":"manual","sheet_mm":[450,320],"margins_mm":[5,5,5,10],"bleed_mm":3,"gap_mm":[2,2],"duplex":true,"turn":"left_right","back_offset_mm":[0,0],"slots":[{"page":1,"back_page":2,"xy_mm":[15,20],"rotation":0,"back_rotation":0}],"guides":[{"kind":"fold","line_mm":[150,10,150,300],"print":false}],"print_count":100}
+```
+
+Jeder Nutzen referenziert seine Quellseite; `null` bedeutet unbedruckt.
+Die Koordinaten beziehen sich auf die untere linke Ecke der **gedrehten**
+TrimBox auf dem Schöndruck. Der Widerdruck wird mit gewählter Wendeachse
+und Registerversatz daraus abgeleitet. Zusätzliche Rückseitendrehung
+ist möglich, sofern die Endformatgeometrie unverändert passt. Bei
+unbedrucktem Schöndruck dient die Rückseite als Formatvorlage und die
+zusätzliche Rückseitendrehung muss null sein. Für jeden Nutzen kann die
+Laufrichtung vorgegeben werden. Beschnitt ist einheitlich pro Bogen.
+
+Im Editor werden Nutzen mit Maus/Touch verschoben, dupliziert, entfernt oder
+numerisch auf 0,01 mm positioniert; alternative Quellseiten, Drehungen
+und Vorschau der Gegenseite sind verfügbar. Die Serverprüfung verwirft
+Überlappungen, fehlenden Beschnitt, unzureichende Abstände, nicht passende
+Rückseiten, unzulässige Laufrichtung und Nutzen außerhalb des Druckbereichs.
+Bis zu 250 Nutzen und 100 horizontale/vertikale Hilfslinien pro Form.
+Hilfslinien sind standardmäßig reine Vorschau; explizite Druckmarken
+dürfen nicht in die reservierten Nutzen oder andere Druckmarken hineinragen.
+
+Vorlagen werden als portable JSON-Dateien mit Bogenparametern, Seitennummern,
+Nutzenkoordinaten und Hilfslinien heruntergeladen und erneut geladen.
+Keine PDF-Inhalte oder Freigabedaten werden gespeichert. Die Seitennummern
+müssen bei einem anderen PDF erneut geprüft werden. Der Export enthält
+`imposed.pdf`, `impose-report.json` und `manual-runlist.csv`.
+Aktuell ist der Editor auf eine zusammengehörige Druckform begrenzt;
+die Widerdruckpositionen sind gekoppelt, nicht frei unabhängig verschiebbar.

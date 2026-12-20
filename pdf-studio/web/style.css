@@ -21,3 +21,5 @@ details{margin:0 0 16px}summary{cursor:pointer;color:var(--accent);font-size:13p
 #imposeGangFields[hidden],#imposeProductGrainWrap[hidden],#imposeFormStats[hidden]{display:none}.gang-row{border:1px solid var(--line,#444);border-radius:7px;padding:8px;margin:8px 0}.gang-row label{margin:4px 0}.gang-row .gang-title{display:flex;align-items:center;justify-content:space-between;gap:6px}.gang-row input,.gang-row select{min-width:0;width:100%}.gang-row .dimensions{gap:6px}
 
 #imposeDetails [hidden]{display:none!important}
+
+#manualCanvas{display:block;width:100%;height:auto;border-radius:6px;touch-action:none;cursor:grab}#manualCanvas:active{cursor:grabbing}

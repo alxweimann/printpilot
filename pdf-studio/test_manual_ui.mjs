@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createManualEditor} from './web/manual_ui.mjs';
+
+function mock(){
+ const elements=new Map(),drawing=new Proxy({}, {get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>(o[k]=v,true)});
+ const values={imposeW:'250',imposeH:'200',imposeL:'5',imposeT:'5',imposeR:'5',imposeB:'5',imposeBleed:'3',imposeGapX:'2',imposeGapY:'2',imposeDuplex:'separate',imposeTurn:'left_right',imposeOffsetX:'0',imposeOffsetY:'0',imposeSheetGrain:'unknown',imposeMarkLength:'3',imposeMarkOffset:'0.5',imposeMarkColor:'black',manualPrintCount:'100',manualGuideKind:'fold',manualGuideX:'10',manualGuideY:'10',manualGuideR:'10',manualGuideT:'100'};
+ const el=id=>{if(!elements.has(id)){const e={id,value:values[id]??'',type:['imposeCrop','imposeReg','manualGuidePrint'].includes(id)?'checkbox':'text',checked:false,options:[{value:'front'},{value:'back'}],width:640,height:460,children:[],events:{},getContext:()=>drawing,replaceChildren(){this.children=[];},append(...a){this.children.push(...a);},addEventListener(k,f){this.events[k]=f;},getBoundingClientRect:()=>({left:0,top:0,width:640,height:460}),setPointerCapture(){},checkValidity:()=>true,cloneNode(){return {...this}},click(){this.onclick?.()},files:[]};elements.set(id,e);}return elements.get(id)};
+ globalThis.document={getElementById:el,createElement:()=>({append(){},click(){},children:[]})};
+ let edits=0;
+ const editor=createManualEditor({currentPDF:()=>({page:1,report:{page_count:2,pages:[{boxes:{TrimBox:{size_mm:['80','60']}}},{boxes:{TrimBox:{size_mm:['80','60']}}}]}}),onChange:()=>edits++});
+ return {el,editor,edits:()=>edits};
+}
+test('manual draft add, page assignment, rotation, precision and duplicate',()=>{
+ const {el,editor,edits}=mock();editor.refresh(false);el('manualAdd').click();
+ el('manualX').value='12.34';el('manualX').onchange();el('manualBack').value='2';el('manualBack').onchange();el('manualRot').value='90';el('manualRot').onchange();
+ assert.deepEqual(editor.options().slots[0],{page:1,back_page:2,rotation:90,back_rotation:0,grain:'any',xy_mm:[12.34,8]});
+ el('manualDuplicate').click();assert.equal(editor.options().slots.length,2);assert.deepEqual(editor.options().slots[1].xy_mm,[17.34,13]);assert.ok(edits()>=5);
+ el('manualRemove').click();assert.equal(editor.options().slots.length,1);
+ el('manualGuideAdd').click();assert.equal(editor.options().guides.length,1);
+});
+test('pointer drag updates coordinates, back preview does not edit',()=>{
+ const {el,editor}=mock();editor.refresh(false);el('manualAdd').click();
+ const c=el('manualCanvas');const scale=Math.min(616/250,436/200),ox=(640-250*scale)/2,oy=(460-200*scale)/2;
+ const event=(x,y)=>({clientX:ox+x*scale,clientY:oy+(200-y)*scale,pointerId:1,preventDefault(){}});
+ c.events.pointerdown(event(18,18));c.events.pointermove(event(38,28));c.events.pointerup();
+ assert.deepEqual(editor.options().slots[0].xy_mm,[28,18]);
+ el('manualFace').value='back';el('manualFace').onchange();c.events.pointerdown(event(150,28));c.events.pointermove(event(170,38));c.events.pointerup();
+ assert.deepEqual(editor.options().slots[0].xy_mm,[28,18]);
+});
+test('portable template round trip and invalid template rejection',async()=>{
+ const {el,editor}=mock();editor.refresh(false);el('manualAdd').click();
+ el('manualX').value='42.25';el('manualX').onchange();el('manualGuideAdd').click();
+ let blob;const native=URL.createObjectURL;URL.createObjectURL=b=>{blob=b;return native(b);};
+ try{el('manualSave').click();}finally{URL.createObjectURL=native;}
+ const template=JSON.parse(await blob.text());assert.equal(template.kind,'printpilot-manual-template');assert.equal(template.slots[0].xy_mm[0],42.25);assert.equal(template.guides.length,1);
+ el('manualRemove').click();el('manualLoad').files=[{size:blob.size,text:()=>blob.text()}];await el('manualLoad').onchange();assert.equal(editor.options().slots[0].xy_mm[0],42.25);
+ template.slots[0].rotation=45;el('manualLoad').files=[{size:1000,text:async()=>JSON.stringify(template)}];await el('manualLoad').onchange();assert.equal(editor.options().slots[0].rotation,0);assert.match(el('manualTemplateStatus').textContent,/Ungültige/);
+});

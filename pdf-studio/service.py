@@ -142,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
             try:return self.respond(200,json.dumps(run_icc(self.server.icc_root,'list')).encode(),'application/json; charset=utf-8')
             except (WorkError,subprocess.TimeoutExpired):return self.error(422,'ICC-Profile konnten nicht gelesen werden.')
             finally:SLOTS.release()
-        assets = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'), '/style.css': ('style.css', 'text/css'), '/overlay.mjs': ('overlay.mjs', 'text/javascript'), '/color_ui.mjs': ('color_ui.mjs', 'text/javascript'), '/bleed_ui.mjs': ('bleed_ui.mjs', 'text/javascript'), '/impose_ui.mjs': ('impose_ui.mjs', 'text/javascript')}
+        assets = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'), '/style.css': ('style.css', 'text/css'), '/overlay.mjs': ('overlay.mjs', 'text/javascript'), '/color_ui.mjs': ('color_ui.mjs', 'text/javascript'), '/bleed_ui.mjs': ('bleed_ui.mjs', 'text/javascript'), '/impose_ui.mjs': ('impose_ui.mjs', 'text/javascript'), '/manual_ui.mjs': ('manual_ui.mjs', 'text/javascript')}
         item = assets.get(urlsplit(self.path).path)
         if not item:
             return self.error(404, 'Nicht gefunden.')

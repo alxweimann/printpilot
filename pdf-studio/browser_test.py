@@ -165,6 +165,25 @@ def main():
                 with tab.expect_download(timeout=90000) as downloaded:
                     tab.locator('#imposeApply').click()
                 assert downloaded.value.suggested_filename.endswith('-buchbindung.zip')
+                tab.locator('#imposeMethod').select_option('manual')
+                tab.locator('#imposeDuplex').select_option('separate')
+                tab.locator('#manualAdd').click()
+                tab.locator('#manualBack').fill('2')
+                tab.locator('#manualBack').press('Tab')
+                tab.locator('#manualX').fill('15')
+                tab.locator('#manualX').press('Tab')
+                tab.locator('#manualRot').select_option('180')
+                tab.locator('#imposePlan').click()
+                expect(tab.locator('#imposeSummary')).to_contain_text('1 individuelle Nutzen',timeout=20000)
+                tab.locator('#imposePreview').click()
+                expect(tab.locator('#imposePreviewImage')).to_be_visible(timeout=20000)
+                tab.locator('#imposeApprove').check()
+                with tab.expect_download(timeout=90000) as downloaded:
+                    tab.locator('#imposeApply').click()
+                assert downloaded.value.suggested_filename.endswith('-individuell.zip')
+                with tab.expect_download(timeout=90000) as tpl:
+                    tab.locator('#manualSave').click()
+                assert tpl.value.suggested_filename.endswith('.json')
                 if os.environ.get('VIEWER_SCREENSHOT'): tab.screenshot(path=os.environ['VIEWER_SCREENSHOT'])
                 assert not errors, errors
                 browser.close()

@@ -36,6 +36,9 @@ def main():
                 elif plan['kind']=='fold_signature':
                     from fold_signature import export_map
                     table=root/'fold-signature-runlist.csv';export_map(plan,table);z.write(table,table.name)
+                elif plan['kind']=='manual':
+                    from manual_impose import export_map
+                    table=root/'manual-runlist.csv';export_map(plan,table);z.write(table,table.name)
                 elif plan['kind']=='binding':
                     from binding import export_map,export_components
                     table=root/'binding-runlist.csv';export_map(plan,table);z.write(table,table.name)

@@ -145,6 +145,25 @@ class ServiceTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(body)) as z:
             self.assertEqual(len(PdfReader(io.BytesIO(z.read('imposed.pdf'))).pages),6);self.assertEqual(len(PdfReader(io.BytesIO(z.read('umschlag.pdf'))).pages),2);self.assertEqual(len(PdfReader(io.BytesIO(z.read('inhalt.pdf'))).pages),4);self.assertIn('booklet-runlist.csv',z.namelist())
 
+    @unittest.skipUnless(shutil.which('pdftoppm'), 'Poppler missing')
+    def test_fold_signature_preview_and_runlist(self):
+        from pypdf.generic import DecodedStreamObject
+        w=PdfWriter()
+        for i in range(12):
+            page=w.add_blank_page(80,60);page[NameObject('/TrimBox')]=RectangleObject((0,0,80,60))
+            stream=DecodedStreamObject();stream.set_data(f'{i/12} 0 0 rg 0 0 80 60 re f'.encode());page[NameObject('/Contents')]=w._add_object(stream)
+        out=io.BytesIO();w.write(out);pdf=out.getvalue()
+        req={'source':hashlib.sha256(pdf).hexdigest(),'options':{'mode':'fold_signature','preset':'12_zigzag_cross','start_page':1,'end_page':12,'sheet_mm':[120,100],'margins_mm':[5]*4,'bleed_mm':0,'gap_mm':[2,2],'rotation':'0','turn':'left_right','grid':[1,1],'quantity':10}}
+        call=lambda stage,r:self.post('/api/impose-'+stage+'?'+urlencode({'request':json.dumps(r)}),pdf)
+        status,body,_=call('plan',req);self.assertEqual(status,200,body[:300]);draft=json.loads(body);req['token']=draft['token'];self.assertEqual(draft['plan']['pages_per_signature'],12)
+        for i in (1,2):
+            status,body,_=call('preview',{**req,'preview_side':i});self.assertEqual(status,200,body[:300]);self.assertTrue(body.startswith(b'\x89PNG'))
+        self.assertEqual(call('apply',req)[0],400)
+        status,body,_=call('apply',{**req,'approve':True});self.assertEqual(status,200,body[:300])
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            self.assertEqual(len(PdfReader(io.BytesIO(z.read('imposed.pdf'))).pages),2)
+            self.assertIn('fold-signature-runlist.csv',z.namelist())
+
     def test_inspection(self):
         status, body, _ = self.post('/api/inspect?width=210&height=297')
         self.assertEqual(status, 200)

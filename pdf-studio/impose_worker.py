@@ -33,6 +33,9 @@ def main():
                 elif plan['kind']=='gang':
                     from gang import export_map
                     table=root/'gang-runlist.csv';export_map(plan,table);z.write(table,table.name)
+                elif plan['kind']=='fold_signature':
+                    from fold_signature import export_map
+                    table=root/'fold-signature-runlist.csv';export_map(plan,table);z.write(table,table.name)
                 elif plan['kind']=='booklet':
                     from booklet import export_map,export_components
                     table=root/'booklet-runlist.csv';export_map(plan,table);z.write(table,table.name)

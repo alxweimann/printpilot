@@ -143,6 +143,17 @@ def main():
                 with tab.expect_download(timeout=90000) as downloaded:
                     tab.locator('#imposeApply').click()
                 assert downloaded.value.suggested_filename.endswith('-broschuere.zip')
+                tab.locator('#imposeMethod').select_option('fold_signature')
+                tab.locator('#foldPreset').select_option('4_parallel')
+                tab.locator('#imposePlan').click()
+                expect(tab.locator('#imposeSummary')).to_contain_text('1 Falzbogen à 4 Seiten',timeout=20000)
+                tab.locator('#imposeSide').select_option('2')
+                tab.locator('#imposePreview').click()
+                expect(tab.locator('#imposePreviewImage')).to_be_visible(timeout=20000)
+                tab.locator('#imposeApprove').check()
+                with tab.expect_download(timeout=90000) as downloaded:
+                    tab.locator('#imposeApply').click()
+                assert downloaded.value.suggested_filename.endswith('-falzmodell.zip')
                 if os.environ.get('VIEWER_SCREENSHOT'): tab.screenshot(path=os.environ['VIEWER_SCREENSHOT'])
                 assert not errors, errors
                 browser.close()

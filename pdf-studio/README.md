@@ -732,3 +732,38 @@ Maximal 1.000 Quellseiten, 100 MiB, 20.000 Platzierungspositionen;
 keine RIP-/Maschinenfreigabe. Komplexe Transparenzen bleiben
 ausgeschlossen. Browser-E2E-Skript erweitert; funktionsfähiges
 Chromium-Binary im aktuellen Executor weiterhin nicht vorhanden.
+
+## Phase 6.6 – Offset-Falzbogen (geometrische Modelle)
+
+Neues Verfahren `mode:"fold_signature"`. Die Engine simuliert ein gleichmäßiges
+Raster aus beidseitigen Papierfeldern. Jeder Falz spiegelt die bewegten Felder,
+kehrt ihre Schichtreihenfolge und sichtbare Seite um und berücksichtigt die
+vertikale Orientierung. Aus dem finalen Stapel werden Seitenzahlen und
+Drehungen abgeleitet; Schön-/Widerdruck werden getrennt ausgegeben.
+
+| Preset | Seiten | Raster (Breite × Höhe) |
+|---|---:|---|
+| 4_parallel | 4 | 2 × 1 |
+| 8_parallel | 8 | 4 × 1 |
+| 8_cross | 8 | 2 × 2 |
+| 12_zigzag_cross / 12_roll_cross | 12 | 3 × 2 |
+| 16_combined | 16 | 4 × 2 |
+| 24_zigzag_cross / 24_roll_cross | 24 | 3 × 4 |
+| 32_combined | 32 | 4 × 4 |
+
+Beispiel: `{"mode":"fold_signature","preset":"8_cross","start_page":1,"end_page":16,"sheet_mm":[450,320],"margins_mm":[5,5,5,10],"bleed_mm":3,"gap_mm":[5,5],"rotation":"auto","turn":"left_right","padding":"end","quantity":100,"marks":{"crop":true}}`.
+
+Die Seiten werden in aufeinanderfolgende Signaturen aufgeteilt. Die letzte
+Signatur kann mit Leerseiten ergänzt werden (`padding:"reject"` verbietet dies).
+Mehrfachnutzen einer vollständigen Signatur, einheitliche Drehung, Registerversatz,
+äußere Beschnittzugabe, Falzstriche außerhalb des Motivs, PDF-Vorschau und
+`fold-signature-runlist.csv` werden unterstützt. Die Falzfolge steht im JSON-Plan
+und in der Oberflächenvorschau. Die Quell-PDF bleibt unverändert.
+
+**Modellgrenze:** Gleich breite Felder mit Lesefolge des aufgeschnittenen Stapels,
+keine maschinenspezifisch validierten Falzbogen, keine Wickelbreitenkorrektur,
+kein Zwischenbeschnitt und keine automatische Laufrichtungs- oder
+Bund-/Falztoleranzprüfung. Insbesondere Wickelfalzmodelle sind idealisierte
+Null-Dicken-Modelle; ein physischer Falzdummy mit korrektem Beschnitt und
+Bindekante ist zwingend vor Produktion zu prüfen. Keine automatische
+Druckfreigabe. Individuelle Falzschemen und grafischer Editor folgen separat.

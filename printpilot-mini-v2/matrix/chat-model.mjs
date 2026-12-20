@@ -9,7 +9,7 @@ export function makeChatModel(client,secure,security){
    if(r.getMyMembership()!=='join')continue;
    const state=r.currentState,content=t=>state.getStateEvents(t,'')?.getContent();
    if(content('m.room.encryption')?.algorithm!=='m.megolm.v1.aes-sha2'||content('m.room.history_visibility')?.history_visibility!=='joined'||content('m.room.join_rules')?.join_rule!=='invite'||content('m.room.guest_access')?.guest_access!=='forbidden'||content('m.room.create')?.['m.federate']!==false)continue;
-   const members=r.getJoinedMembers().map(m=>m.userId);
+   const members=[...new Set([...r.getJoinedMembers(),...r.getMembersWithMembership('invite')].map(m=>m.userId))];
    result.push({id:r.roomId,members,title:members.filter(id=>id!==me).join(', ')||'Chat',unread:r.getUnreadNotificationCount()||0});
   }
   return result;

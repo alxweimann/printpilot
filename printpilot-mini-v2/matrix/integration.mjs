@@ -8,6 +8,7 @@ import {OnlySignedDevicesIsolationMode} from 'matrix-js-sdk/lib/crypto-api/index
 import {makeEncryptedClient} from './e2ee-client.mjs';
 import {makeSecurityCenter} from './security-center.mjs';
 import {makeChatModel} from './chat-model.mjs';
+import {makeMatrixUiSession} from './ui-session.mjs';
 const base=process.env.PP_MATRIX_TEST_URL,secret=process.env.PP_MATRIX_TEST_REGISTRATION;
 if(process.env.PP_MATRIX_DISPOSABLE!=='true'||!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(base||'')||!secret||secret.length<32)throw Error('Local disposable test only');
 logger.setLevel('silent');
@@ -113,6 +114,22 @@ try{
  const reply='Fictional model reply '+randomBytes(8).toString('hex');
  const replySent=await model.send(id,reply);
  await until(async()=>{const e=eventIn(a.client,id,replySent.event_id);return e&&await a.secure.readText(id,e)===reply},'chat model send');
+ phase='UI session encrypted transport and account binding';
+ let moduleAllowed=true;
+ const ui=makeMatrixUiSession(b.client,b.secure,makeSecurityCenter(b.client),{
+  expectedUserId:b.client.getUserId(),
+  authorize:async()=>({allowed:moduleAllowed,userId:b.client.getUserId(),people:[
+   {id:a.client.getUserId(),label:'AA'},{id:g.client.getUserId(),label:'CC'}]})
+ });
+ assert.ok((await ui.overview()).rooms.some(r=>r.id===id&&r.title==='AA'));
+ assert.ok((await ui.messages(id)).some(m=>m.text===clear&&m.sender==='AA'));
+ const uiText='Fictional browser adapter '+randomBytes(8).toString('hex');
+ const uiSent=await ui.send(id,uiText);
+ const uiWire=await raw('/_matrix/client/v3/rooms/'+encodeURIComponent(id)+'/event/'+encodeURIComponent(uiSent.event_id),{token:b.token});
+ assert.equal(uiWire.data.type,'m.room.encrypted');assert.ok(!JSON.stringify(uiWire.data).includes(uiText));
+ await until(async()=>{const e=eventIn(a.client,id,uiSent.event_id);return e&&await a.secure.readText(id,e)===uiText},'UI session delivery');
+ moduleAllowed=false;await assert.rejects(ui.overview());await assert.rejects(ui.send(id,'blocked'));ui.close();
+ console.log('PASS: UI-session messages, Matrix encryption and delivery, identity-bound directory, disabled module refusal.');
  phase='plaintext downgrade guard';
  const unencrypted=await a.client.createRoom({visibility:'private',preset:'private_chat'});
  await until(()=>a.client.getRoom(unencrypted.room_id),'unencrypted room');

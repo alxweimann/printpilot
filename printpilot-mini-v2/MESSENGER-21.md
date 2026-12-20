@@ -98,3 +98,37 @@ Wiederherstellung eines neuen Geräts mit dem bestehenden Test-Recovery-Key
 in einem zweiten SDK-Client erfolgreich, Klartext-Raum blockiert. Der
 Recovery-Key wurde nur in RAM zwischen Test-Clients übergeben; ein reales
 QR/SAS-/Recovery-UI ist weiterhin zu implementieren.
+
+## 20.12.2026 – isolierte Chat-Oberfläche an Matrix-Sitzungsmodell angebunden
+
+Die neue Matrix-Oberfläche bleibt **außerhalb** sämtlicher Worker- und öffentlicher
+Vorschau-Routen. `matrix/chat-shell.mjs` übernimmt das vorhandene PrintPilot-
+Messenger-Layout und entfernt das alte Client-Skript vollständig; kein
+Aufruf der bisherigen D1-Messenger-API und kein Demo-/Klartext-Fallback.
+`matrix/chat-view.mjs` bedient Chatliste, Suche, Direkt-/Gruppenfilter,
+Einladungen (manuell annehmen/ablehnen), Nachrichteneingabe, Verlauf, explizite
+private Lesemarken und die Geräte-/Sicherheitsübersicht. Gruppentitel werden aus
+den berechtigten Teilnehmerkürzeln gebildet, damit Geschäftsinhalte nicht in
+unverschlüsseltem Matrix-Raumzustand gespeichert werden.
+
+`matrix/ui-session.mjs` ist die UI-Schnittstelle zum vorhandenen Matrix-SDK-
+Chatmodell. Sie verlangt eine zum SDK-Nutzer passende, überprüfte PrintPilot-
+Identität und eine vertrauenswürdige, aktuelle Modulfreigabe samt Matrix-
+Teilnehmerverzeichnis. Ohne Freigabe, signiertes Gerät oder vollständige
+Raumrichtlinie bleiben Chatliste, Lesen, Schreiben und Raumverwaltung gesperrt.
+Auch eingeladene Teilnehmer zählen bei der Raumprüfung. Bei einem Fehler
+werden die geladenen Nachrichten und der Entwurf aus der UI entfernt. Der
+Adapter ist **nicht** der serverseitige Berechtigungsdienst; die tatsächliche
+Matrix-Kontosperre, SSO, Rechteentzug und die sichere browserseitige Sitzung
+müssen noch implementiert werden. Noch keine produktive Browser-Einbindung;
+Geräteübersicht ist lesend, interaktive Verifikation, Einrichtung und
+Wiederherstellung der Schlüssel über echte Nutzeroberflächen folgen.
+
+Tests: 137/137 lokale Node-Regressionstests (inklusive isolierter Shell,
+Zugriffs-/Raumrichtlinien, UI-DOM-Vertrag und gesperrtem Zugriff). Der echte
+temporäre Synapse-Integrationstest wurde um den neuen UI-Sitzungsadapter
+erweitert (verschlüsselte Wire-Events, Empfänger-Entschlüsselung, Entzug
+der UI-Modulfreigabe). Er benötigt die gepinnten Synapse-Abhängigkeiten
+und muss separat in CI bestätigt werden. Der DOM-Vertragstest ist kein
+echter Browser- oder Mobilgeräte-Systemtest. Kein Hosting beauftragt,
+keine Produktiv- oder Test-Worker-Freigabe ausgelöst.

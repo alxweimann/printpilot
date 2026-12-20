@@ -164,6 +164,28 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(len(PdfReader(io.BytesIO(z.read('imposed.pdf'))).pages),2)
             self.assertIn('fold-signature-runlist.csv',z.namelist())
 
+    @unittest.skipUnless(shutil.which('pdftoppm'), 'Poppler missing')
+    def test_binding_preview_and_split_export(self):
+        from pypdf.generic import DecodedStreamObject
+        w=PdfWriter()
+        for i in range(10):
+            width=80 if i<8 else 160
+            page=w.add_blank_page(width,60);page[NameObject('/TrimBox')]=RectangleObject((0,0,width,60))
+            stream=DecodedStreamObject();stream.set_data(f'{i/10} 0 0 rg 0 0 {width} 60 re f'.encode());page[NameObject('/Contents')]=w._add_object(stream)
+        out=io.BytesIO();w.write(out);pdf=out.getvalue()
+        req={'source':hashlib.sha256(pdf).hexdigest(),'options':{'mode':'binding','binding':'sewn','start_page':1,'end_page':8,'sections':[4,4],'sheet_mm':[120,100],'margins_mm':[5]*4,'bleed_mm':0,'gap_mm':[2,2],'rotation':'0','turn':'left_right','grid':[1,1],'quantity':10,'cover':{'pages':[9,10],'sheet_mm':[140,100],'margins_mm':[5]*4,'bleed_mm':0,'rotation':'0','grid':[1,1]}}}
+        call=lambda stage,r:self.post('/api/impose-'+stage+'?'+urlencode({'request':json.dumps(r)}),pdf)
+        status,body,_=call('plan',req);self.assertEqual(status,200,body[:300]);draft=json.loads(body);req['token']=draft['token'];self.assertEqual(draft['plan']['section_sizes'],[4,4])
+        for i in (2,5):
+            status,body,_=call('preview',{**req,'preview_side':i});self.assertEqual(status,200,body[:300]);self.assertTrue(body.startswith(b'\x89PNG'))
+        self.assertEqual(call('apply',req)[0],400)
+        status,body,_=call('apply',{**req,'approve':True});self.assertEqual(status,200,body[:300])
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            self.assertEqual(len(PdfReader(io.BytesIO(z.read('imposed.pdf'))).pages),6)
+            self.assertEqual(len(PdfReader(io.BytesIO(z.read('inhalt.pdf'))).pages),4)
+            self.assertEqual(len(PdfReader(io.BytesIO(z.read('umschlag.pdf'))).pages),2)
+            self.assertIn('binding-runlist.csv',z.namelist())
+
     def test_inspection(self):
         status, body, _ = self.post('/api/inspect?width=210&height=297')
         self.assertEqual(status, 200)

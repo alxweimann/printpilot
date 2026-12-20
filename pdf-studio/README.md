@@ -767,3 +767,47 @@ Bund-/Falztoleranzprüfung. Insbesondere Wickelfalzmodelle sind idealisierte
 Null-Dicken-Modelle; ein physischer Falzdummy mit korrektem Beschnitt und
 Bindekante ist zwingend vor Produktion zu prüfen. Keine automatische
 Druckfreigabe. Individuelle Falzschemen und grafischer Editor folgen separat.
+
+## Phase 6.7 – Klebebindung und Fadenheftung
+
+`mode:"binding"` sammelt Lagen in aufsteigender Lesereihenfolge statt sie
+wie bei einer rückstichgehefteten Broschüre ineinanderzuschieben.
+`binding:"perfect"` unterstützt zusätzlich beidseitige Einzelblätter (2 Seiten);
+`binding:"sewn"` erlaubt 4/8/12/16/24/32 Seiten pro Lage. Die Falzmodelle
+werden mit einer letzten vertikalen Falzung erzeugt. Jede äußere/innere
+Blattpaarung wird auf eine gemeinsame linke Bundkante geprüft. Das ist eine
+geometrische Prüfung, keine Maschinenfreigabe.
+
+`section_pages` gibt die automatische Lagengröße vor; für einen Rest wird
+die kleinste passende zulässige Lage gewählt. Alternativ `sections:[16,16,8]`
+explizit angeben. Leerseiten nur am Ende der letzten Lage, optional ablehnen.
+Alle Inhaltsseiten müssen dasselbe Endformat besitzen.
+
+`spine:{"mode":"manual","width_mm":4}` oder
+`spine:{"mode":"caliper","caliper_mm":"0.10","extra_mm":"0.5"}`:
+Papierdicke × Blattzahl einschließlich Leerseiten + manueller Zuschlag.
+Bei Fadenheftung ist der Zuschlag insbesondere für die reale Faden-/Falzdicke
+am Muster zu ermitteln. Die errechnete Rückenbreite ist eine Schätzung.
+
+Optionaler Gesamtumschlag als bereits gestaltete PDF-Druckseite (Rückseite,
+Rücken, Vorderseite), zweite Seite optional für Innendruck:
+`cover:{"pages":[41,42],"sheet_mm":[450,320],"margins_mm":[5,5,5,10],"bleed_mm":3,"rotation":"auto","stock":"250 g/m²"}`.
+Die Umschlagseiten dürfen nicht im Inhaltsbereich liegen und müssen ein
+passendes TrimBox-Format (2 × Inhaltsbreite + Rücken, Inhaltshöhe) aufweisen.
+Es wird nicht skaliert. Für Inhalt und Umschlag sind eigene Papierbezeichnung,
+Bogenformat, Ränder, Beschnitt und Nutzenoptimierung möglich. Bei
+`grain_along_spine:true` muss die Laufrichtung des jeweiligen Bogens bekannt
+sein; die Drehung wird entsprechend festgelegt.
+
+Laufzettel `binding-runlist.csv` pro Lage/Form, inklusive Druckauflage,
+Nutzen und Quellseiten; Plan enthält Überlauf und Bogenanzahl pro Komponente.
+Bei separatem Umschlag enthält das ZIP `inhalt.pdf`, `umschlag.pdf` und
+das gemeinsame `imposed.pdf`. Für den Umschlag werden die beiden
+Rückenbegrenzungen in der geometrischen Vorschau angezeigt, aber keine
+automatischen Rillmarken ausgegeben.
+
+**Grenzen:** idealisierte gleich große Felder; keine automatische
+Fräs-, Greif-/Falzüberstand-, Zwischenbeschnitt-, Bundzuwachs- oder
+Fadendickenkorrektur. Keine automatische Montage einzelner Umschlagseiten.
+Das physische Falz- und Bindemuster sowie Rücken/Material müssen vor
+Produktion geprüft werden.

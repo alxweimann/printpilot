@@ -36,6 +36,10 @@ def main():
                 elif plan['kind']=='fold_signature':
                     from fold_signature import export_map
                     table=root/'fold-signature-runlist.csv';export_map(plan,table);z.write(table,table.name)
+                elif plan['kind']=='binding':
+                    from binding import export_map,export_components
+                    table=root/'binding-runlist.csv';export_map(plan,table);z.write(table,table.name)
+                    for component in export_components(output,plan,root):z.write(component,component.name)
                 elif plan['kind']=='booklet':
                     from booklet import export_map,export_components
                     table=root/'booklet-runlist.csv';export_map(plan,table);z.write(table,table.name)

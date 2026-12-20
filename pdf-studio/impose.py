@@ -148,6 +148,9 @@ def make_plan(source,options,*,allow_blank=False,inspection=None):
     if isinstance(options,dict) and options.get("mode")=="fold_signature":
         from fold_signature import make_plan as fold_plan
         return fold_plan(source,options)
+    if isinstance(options,dict) and options.get("mode")=="binding":
+        from binding import make_plan as binding_plan
+        return binding_plan(source,options)
     if isinstance(options,dict) and options.get("mode")=="booklet":
         from booklet import make_plan as booklet_plan
         return booklet_plan(source,options)
@@ -212,7 +215,7 @@ def make_plan(source,options,*,allow_blank=False,inspection=None):
     return {'version':2,'kind':'step_repeat','options':o,'source_sha256':report['source_sha256'],'source_trim_mm':strings((tw,th)),'source_clip_pdf':strings(front['clip']),'source_rotation':front['rotation'],'source_user_unit':str(front['unit']),'metadata_changes':meta,'algorithm':algorithm,'fit_tolerance_mm':str(EPS),'placements':placements,'count':len(placements),'finished_per_sheet':len(placements),'trim_utilization_percent':str(util.quantize(D('.01'))),'shared_printable_mm':strings(shared),'sides':sides,'artwork_coverage_verified':False,'production_approved':False,'requires_explicit_approval':True}
 
 def resource_name(plan,side,page):
-    if plan['kind'] in ('cut_stack','gang','booklet','fold_signature'):return '/PPSource'+str(page)
+    if plan['kind'] in ('cut_stack','gang','booklet','fold_signature','binding'):return '/PPSource'+str(page)
     return '/PPImposeSource' if page==side['page'] else '/PPImposeBack'
 
 def artwork_bytes(page):

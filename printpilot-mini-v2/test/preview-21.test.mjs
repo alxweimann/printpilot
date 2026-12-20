@@ -126,6 +126,8 @@ test('clean dark order detail prioritizes customer and product, preserves metada
  assert.ok(detail.some(n=>n.cls==='status'&&n.textContent==='In Produktion'));
  assert.ok(detail.some(n=>n.cls==='due fixed'&&n.textContent.includes('2026-12-22')&&n.textContent.includes('FIX')));
  assert.ok(detail.some(n=>n.cls==='detail-meta-grid'));
+ assert.ok(all(make(true,true)({...j,dueDate:null,fixed:false},true)).some(n=>n.cls==='due'&&n.textContent==='Kein Liefertermin'));
+ assert.match(html,/#jobDialog \.detail-job \.status,#jobDialog \.detail-job \.due\{position:static;display:flex;[^}]*margin:0/);
  assert.ok(detail.some(n=>n.cls==='meta'&&n.textContent.includes('Planungstag')));
  assert.equal(detail.filter(n=>n.cls==='step').length,2);
  assert.ok(detail.some(n=>n.cls==='editlink'));

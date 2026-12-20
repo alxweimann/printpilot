@@ -124,6 +124,25 @@ def main():
                 with tab.expect_download(timeout=90000) as downloaded:
                     tab.locator('#imposeApply').click()
                 assert downloaded.value.suggested_filename.endswith('-sammelformen.zip')
+                booklet_path=Path(root)/'booklet.pdf';bw=PdfWriter()
+                for i in range(4):
+                    p=bw.add_blank_page(80,60);p[NameObject('/TrimBox')]=RectangleObject((0,0,80,60));c=DecodedStreamObject();c.set_data(b'0 0 1 rg 0 0 80 60 re f');p[NameObject('/Contents')]=bw._add_object(c)
+                bw.write(booklet_path)
+                tab.locator('#file').set_input_files(booklet_path)
+                expect(tab.locator('#pageText')).to_have_text('1 / 4',timeout=20000)
+                tab.locator('#imposeMethod').select_option('booklet')
+                tab.locator('#imposeBleed').fill('0')
+                tab.locator('#imposeMode').select_option('grid')
+                tab.locator('#imposeCols').fill('1');tab.locator('#imposeRows').fill('1')
+                tab.locator('#imposeRotation').select_option('0')
+                tab.locator('#imposePlan').click()
+                expect(tab.locator('#imposeSummary')).to_contain_text('4 Seiten',timeout=20000)
+                tab.locator('#imposePreview').click()
+                expect(tab.locator('#imposePreviewImage')).to_be_visible(timeout=20000)
+                tab.locator('#imposeApprove').check()
+                with tab.expect_download(timeout=90000) as downloaded:
+                    tab.locator('#imposeApply').click()
+                assert downloaded.value.suggested_filename.endswith('-broschuere.zip')
                 if os.environ.get('VIEWER_SCREENSHOT'): tab.screenshot(path=os.environ['VIEWER_SCREENSHOT'])
                 assert not errors, errors
                 browser.close()

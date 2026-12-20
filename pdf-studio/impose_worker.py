@@ -33,6 +33,10 @@ def main():
                 elif plan['kind']=='gang':
                     from gang import export_map
                     table=root/'gang-runlist.csv';export_map(plan,table);z.write(table,table.name)
+                elif plan['kind']=='booklet':
+                    from booklet import export_map,export_components
+                    table=root/'booklet-runlist.csv';export_map(plan,table);z.write(table,table.name)
+                    for component in export_components(output,plan,root):z.write(component,component.name)
         print(json.dumps({'created':True}))
     except (OSError,ValueError,TypeError,KeyError,AttributeError,ArithmeticError,subprocess.TimeoutExpired) as e:parser.exit(2,f'Imposition stopped: {e}\n')
 

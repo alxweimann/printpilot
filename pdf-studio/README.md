@@ -628,3 +628,107 @@ Marken können bei Kollision entfallen (Anzahl im Protokoll).
 Komplexe Transparenzen bleiben ausgeschlossen. Die Ausgabe und
 lokalen HTTP-Endpunkte werden automatisiert getestet; Browser-E2E
 bleibt mangels funktionsfähigem Chromium offen.
+
+## Phase 6e: Broschüren – Rückstichheftung
+
+`mode:"booklet"`: links gebundene Rückstichheftung mit einem
+Mittelfalz je offenem Nutzen. PDF-Quellseiten in Leserichtung;
+gleiche angezeigte TrimBox-Größe für alle Seiten, auch bei
+separatem Umschlag. Unterstützung aller durch vier teilbaren
+logischen Seitenzahlen innerhalb der lokalen Quellseiten-Grenze.
+Bei 8 Seiten: außen 8|1 und 2|7, innen 6|3 und 4|5. Die Lese-
+reihenfolge wird durch rechnerische Simulation der Verschachtelung
+verifiziert, leere Ergänzungsseiten sind echte nicht bedruckte
+Positionen (keine Wiederholung von Kundendaten).
+
+- Seitenbereich frei wählbar. `padding:"end"`, `"before_last"`
+  (Standard Selfcover; bewahrt letzte Quellseite als Rücktitel),
+  `"before_last_two"` oder `"reject"`. Bei separatem Umschlag
+  werden Leerseiten standardmäßig am Inhaltsende ergänzt.
+- Selfcover oder vier explizite, vom Inhaltsbereich getrennte
+  Umschlagseiten `cover_pages:[C1,C2,C3,C4]` (außen vorn, innen vorn,
+  innen hinten, außen hinten). In der zusammengefügten Lesereihenfolge
+  werden C1, C2, alle Inhaltsseiten, C3, C4 gebildet. Bei separatem
+  Umschlag ist der erste gefalzte Bogen die Umschlagform.
+- Unabhängiges Bogenformat, Ränder, Beschnitt, Drehung, Nutzenlimit/
+  Raster und Papierangabe für die Komponenten. Automatik vergleicht
+  einheitliche 0°/90°-Raster offen gefalzter Nutzen. Grain-Option
+  erzwingt die Papierlaufrichtung parallel zum Mittelfalz
+  (aus den explizit eingestellten Bogen-Laufrichtungsachsen). Keine
+  automatische Papier- oder Materialerkennung.
+- Einzug zum Bund (Bundzuwachs): optional maximaler Einzug pro Seite
+  an der innersten Lage, linear über die verschachtelten Lagen
+  verteilt; alternativ Schätzung aus gemessener Papierdicke der
+  vorhergehenden äußeren gefalzten Bogen (Umschlag separat).
+  Die äußere Lage bleibt unverändert. Kein automatischer Rückschluss
+  aus Grammatur. Höchstens 5 mm Einzug pro Seite; an echtem
+  Falzmuster kalibrieren. Die **Endformatboxen bleiben unverändert**;
+  ausschließlich das Seitenmotiv wird zum Bund verschoben und an
+  der Falz-/Beschnittgrenze abgeschnitten. Bei unzureichendem
+  deklarierten Außenbeschnitt (Beschnitt + Einzug) wird abgebrochen;
+  kein künstlicher Beschnitt in dieser Engine. Die Mittelfalz
+  erhält keinen überlappenden Beschnitt.
+- Wendung links/rechts oder oben/unten, Rückseitenversatz,
+  Schneide-, Falz- und Passermarken. Falzmarken als gestrichelte
+  Vektorlinien außerhalb des Beschnitts, wenn Schneidemarken
+  aktiviert sind; kollidierende Stöße/Marken entfallen mit
+  Protokollierung. Die Markenzone wird vor dem Packen reserviert.
+- Auflage in Broschüren, Druckbogenanzahl je Form
+  = aufgerundete Auflage / offene Nutzen je Bogen. Die Anzahl
+  zusätzlicher Exemplare je Komponente ist ausgewiesen (kein
+  automatisch unbemerkter Überlauf). Jede Form laut Laufzettel
+  entsprechend oft drucken, schneiden, falzen, in der seitlich
+  angegebenen Reihenfolge von außen nach innen zusammentragen.
+  Keine automatische Maschinenansteuerung.
+
+Beispiel: 44 Seiten im Format 210 × 210 mm (4 Umschlag + 40 Inhalt),
+Auflage 300, 3 mm Beschnitt, Quelle mit 5 mm Beschnitt, 0,8 mm maximaler
+Einzug, Schneide-/Falzmarken, zusätzliche Passermarken aus, 2 mm
+Zwischenschnitt: Inhalt SRA3 450 × 320 mm mit einem offenen Nutzen,
+Umschlag 700 × 500 mm mit drei offenen Nutzen. 10 Inhalts-Falzbogen
+pro Broschüre = 3.000 Inhaltsdruckbogen, 1 Umschlagform = 100
+Umschlagdruckbogen, 22 PDF-Formseiten (Schön-/Widerdruck).
+Das Beispiel wurde ausgegeben und nachgeprüft.
+
+JSON-Beispiel für `impose.py plan` oder vorhandenen HTTP-Plan:
+
+    {"mode":"booklet","start_page":5,"end_page":44,
+     "cover_pages":[1,2,3,4],"quantity":300,
+     "sheet_mm":[450,320],"margins_mm":[5,5,5,10],
+     "cover_sheet_mm":[700,500],"cover_margins_mm":[5,5,5,10],
+     "bleed_mm":3,"cover_bleed_mm":3,"gap_mm":[2,2],
+     "rotation":"auto","cover_rotation":"auto",
+     "turn":"left_right","padding":"end",
+     "creep":{"mode":"max","max_mm":"0.8"},
+     "marks":{"crop":true,"registration":false},
+     "content_stock":"135 g/m²","cover_stock":"250 g/m²"}
+
+Weitere Optionen: `grid:[cols,rows]`, `limit`,
+`cover_grid`, `cover_limit`, `sheet_grain`,
+`cover_sheet_grain`, `grain_along_fold:true`,
+`back_offset_mm:[0,0]`, `creep:{"mode":"caliper","content_mm":"0.1",
+"cover_mm":"0.25"}` (cover_mm nur mit separatem Umschlag).
+PDFs mit getrennten Dateien können über die bereits geprüfte
+Zusammenstellungsfunktion importiert werden, sofern Output Intents
+identisch sind. Wenn erster Import genau vier Seiten und der zweite
+den Inhalt enthält, schlägt die UI diese Seitenbereiche vor.
+
+ZIP: `imposed.pdf` (alle Formen), `impose-report.json`,
+`booklet-runlist.csv` (logische Seiten, Quellseiten, Bogenpaar,
+Einzug, Druckanzahl je Form) und bei separatem Umschlag zusätzlich
+die nachgeprüften Dateien `umschlag.pdf` und `inhalt.pdf`.
+Alle verwendeten Quellform-Inhalte, Ressourcen, Metadaten,
+Bogenboxen und exakten Befehle mit finalen Clip-Rechtecken werden
+nach dem Schreiben geprüft; getrennte Komponenten werden zusätzlich
+mit dem Master verglichen. Rastertests prüfen Seitenfarben und
+Überlappungsfreiheit am Bund.
+
+**Grenzen:** nur links gebundene Rückstichheftung mit Mittelfalz
+(kein automatisches Ausschießen von 8-/16-/32-seitigen Offset-
+Falzbogen, keine Klebe-/Fadenbindung und keine weiteren Falzarten);
+keine Umschlagüberstände, abweichenden Endformate oder Rückenstärke.
+Gleiche Quell-PDF bzw. explizite nicht zertifizierte Zusammenstellung.
+Maximal 1.000 Quellseiten, 100 MiB, 20.000 Platzierungspositionen;
+keine RIP-/Maschinenfreigabe. Komplexe Transparenzen bleiben
+ausgeschlossen. Browser-E2E-Skript erweitert; funktionsfähiges
+Chromium-Binary im aktuellen Executor weiterhin nicht vorhanden.

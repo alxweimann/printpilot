@@ -145,6 +145,9 @@ def make_plan(source,options,*,allow_blank=False,inspection=None):
     if isinstance(options,dict) and options.get("mode")=="gang":
         from gang import make_plan as gang_plan
         return gang_plan(source,options)
+    if isinstance(options,dict) and options.get("mode")=="booklet":
+        from booklet import make_plan as booklet_plan
+        return booklet_plan(source,options)
     o=normalize(options);report=inspection if inspection is not None else inspect_pdf(source);front=page_geometry(report,o['page'],D(o['bleed_mm']))
     back=page_geometry(report,o['back_page'],D(o['bleed_mm'])) if 'back_page' in o else None
     if back and any(abs(a-b)>EPS for a,b in zip(front['size'],back['size'])):raise ValueError('front and back displayed TrimBox sizes must match; no scaling')
@@ -206,7 +209,7 @@ def make_plan(source,options,*,allow_blank=False,inspection=None):
     return {'version':2,'kind':'step_repeat','options':o,'source_sha256':report['source_sha256'],'source_trim_mm':strings((tw,th)),'source_clip_pdf':strings(front['clip']),'source_rotation':front['rotation'],'source_user_unit':str(front['unit']),'metadata_changes':meta,'algorithm':algorithm,'fit_tolerance_mm':str(EPS),'placements':placements,'count':len(placements),'finished_per_sheet':len(placements),'trim_utilization_percent':str(util.quantize(D('.01'))),'shared_printable_mm':strings(shared),'sides':sides,'artwork_coverage_verified':False,'production_approved':False,'requires_explicit_approval':True}
 
 def resource_name(plan,side,page):
-    if plan['kind'] in ('cut_stack','gang'):return '/PPSource'+str(page)
+    if plan['kind'] in ('cut_stack','gang','booklet'):return '/PPSource'+str(page)
     return '/PPImposeSource' if page==side['page'] else '/PPImposeBack'
 
 def artwork_bytes(page):
@@ -214,8 +217,13 @@ def artwork_bytes(page):
     return content.get_data() if content is not None else b''
 
 def commands(plan,side=None):
-    side=side or plan['sides'][0]
-    return b''.join(('q\n'+' '.join(fmt(v) for v in p['matrix'])+' cm\n'+resource_name(plan,side,p['page'])+' Do\nQ\n').encode() for p in side['placements'])+mark_commands(side['marks'],plan['options']['marks'])
+    side=side or plan['sides'][0];result=[]
+    for p in side['placements']:
+        clip=b''
+        if 'output_clip_mm' in p:
+            x,y,r,t=map(mm_to_pt,p['output_clip_mm']);clip=(' '.join(fmt(v) for v in (x,y,r-x,t-y))+' re W n\n').encode()
+        result.append(b'q\n'+clip+(' '.join(fmt(v) for v in p['matrix'])+' cm\n'+resource_name(plan,side,p['page'])+' Do\nQ\n').encode())
+    return b''.join(result)+mark_commands(side['marks'],plan['options']['marks'])
 
 def requires_registration(plan,side):
     return any(m['kind']=='registration' or plan['options']['marks']['crop_color']=='registration' for m in side['marks']['segments'])
@@ -242,8 +250,8 @@ def apply(source,plan,output,audit,approved=False):
                     objects[N(resource_name(plan,side,src['page']))]=form_cache[key]
                 refs.append(objects)
             for i in range(len(writer.pages)-1,-1,-1):writer.remove_page(i,clean=True)
-            sw,sh=(mm_to_pt(v) for v in plan['options']['sheet_mm'])
             for side,objects in zip(plan['sides'],refs):
+                sw,sh=(mm_to_pt(v) for v in side.get('sheet_mm',plan['options']['sheet_mm']))
                 sheet=writer.add_blank_page(float(sw),float(sh))
                 for key in ('/MediaBox','/CropBox','/TrimBox','/BleedBox'):sheet[N(key)]=Rect((0,0,sw,sh))
                 resources=Dict({N('/XObject'):objects})
@@ -257,6 +265,7 @@ def apply(source,plan,output,audit,approved=False):
                 new=PdfReader(cf,strict=True)
                 if len(new.pages)!=len(plan['sides']):raise ValueError('output sheet page count mismatch')
                 for p,side in zip(new.pages,plan['sides']):
+                    sw,sh=(mm_to_pt(v) for v in side.get('sheet_mm',plan['options']['sheet_mm']))
                     if p.rotation or p.user_unit!=1 or any(not same_box((0,0,sw,sh),p[key],1) for key in ('/MediaBox','/TrimBox','/CropBox','/BleedBox')):raise ValueError('output sheet geometry mismatch')
                     if p.get_contents().get_data()!=commands(plan,side):raise ValueError('output placement command mismatch')
                     for j,src in enumerate(side['sources']):

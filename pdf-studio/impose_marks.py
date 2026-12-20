@@ -82,6 +82,27 @@ def mark_plan(placements,safe,settings):
                 else:skipped+=1
     return {'segments':marks,'omitted_segments':skipped,'crop_segments':sum(m['kind']=='crop' for m in marks),'registration_targets':sum(m['kind']=='registration' for m in marks)//2}
 
+def fold_marks(plan,spreads,safe,settings):
+    if not settings['crop']:return {**plan,'fold_segments':0}
+    result={**plan,'segments':list(plan['segments']),'fold_segments':0}
+    length,gap=D(settings['length_mm']),D(settings['offset_mm'])
+    bleed_rects=[tuple(map(D,p['bleed_mm'])) for p in spreads]
+    reg_bounds=[line_bounds(tuple(map(D,m['line_mm']))) for m in plan['segments'] if m['kind']=='registration']
+    seen=set()
+    for p,(x,y,r,t) in zip(spreads,bleed_rects):
+        if p['rotation']%180==0:
+            c=(x+r)/2;lines=[(c,y-gap-length,c,y-gap),(c,t+gap,c,t+gap+length)]
+        else:
+            c=(y+t)/2;lines=[(x-gap-length,c,x-gap,c),(r+gap,c,r+gap+length,c)]
+        for line in lines:
+            key=tuple(v.quantize(EPS) for v in canonical(line))
+            if key in seen:continue
+            seen.add(key);bound=line_bounds(line)
+            if contained(safe,bound) and not any(intersection(bound,z) for z in bleed_rects+reg_bounds):
+                result['segments'].append({'kind':'fold','line_mm':strings(line)});result['fold_segments']+=1
+            else:result['omitted_segments']+=1
+    return result
+
 def reflected_marks(front,placements,safe,w,h,turn,offset):
     result={**front,'segments':[]}
     bleeds=[tuple(map(D,p['bleed_mm'])) for p in placements]
@@ -115,10 +136,11 @@ def mark_commands(plan,settings):
     segments=plan['segments']
     if not segments:return b''
     result=['q',fmt(mm_to_pt(STROKE))+' w','0 J','0 j','[] 0 d']
-    for kind in ('crop','registration'):
+    for kind in ('crop','registration','fold'):
         lines=[m for m in segments if m['kind']==kind]
         if not lines:continue
         result.append('/PPRegistration CS 1 SCN' if kind=='registration' or settings['crop_color']=='registration' else '0 0 0 1 K')
+        result.append('['+fmt(mm_to_pt('.6'))+' '+fmt(mm_to_pt('.5'))+'] 0 d' if kind=='fold' else '[] 0 d')
         for m in lines:
             x,y,r,t=(fmt(mm_to_pt(v)) for v in m['line_mm']);result.append(f'{x} {y} m {r} {t} l S')
     result.append('Q')

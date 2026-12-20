@@ -30,7 +30,8 @@ export async function mountBrowserMatrixMessenger(doc,options){
    cancel.onclick=dismiss;dialog.oncancel=e=>{e.preventDefault();dismiss()};
    confirm.onclick=async()=>{dismiss();try{
     const r=await device.logout({confirmed:true});
-    status.textContent=r.remoteRevoked&&r.localRemoved?'Gerät abgemeldet; lokale Schlüsselablage entfernt.':'Lokal gesperrt. Abmeldung oder Löschung nicht vollständig bestätigt.';
+    const retired=options?.retireDevice?await options.retireDevice():{allowed:true};
+    status.textContent=r.remoteRevoked&&r.localRemoved&&retired.allowed===true?'Gerät abgemeldet; lokale Schlüsselablage entfernt.':'Lokal gesperrt. Abmeldung oder Löschung nicht vollständig bestätigt.';
    }catch{status.textContent='Messenger gesperrt. Abmeldung nicht bestätigt.'}};
    dialog.append(heading,copy,confirm,cancel);doc.body.append(dialog);dialog.showModal();
   };

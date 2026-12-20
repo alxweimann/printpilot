@@ -27,6 +27,8 @@ export function makeBrowserMatrixBroker({homeserver,fetcher=globalThis.fetch}={}
   // Keep the result in memory; never store the token in browser storage.
   async exchange(callback){return post('exchange',callback)},
   async authorize(){return post('authorize')},
-  async confirmStore(){return post('confirm-store')}
+  async confirmStore(){return post('confirm-store')},
+  async retireDevice(){return post('retire-device')},
+  async resetDevice(){return post('reset-device')}
  });
 }

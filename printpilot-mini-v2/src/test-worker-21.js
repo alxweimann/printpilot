@@ -1,5 +1,6 @@
 // Isolated 2.1 test entrypoint. NEVER use for production or the public preview.
 import app from './index.js';
+import {makeMatrixTestRuntime} from '../matrix/test-runtime.mjs';
 import {compactTimelineNavigation} from './compact-navigation-21.js';
 import {machinePlanning} from './machine-planning-api-21.js';
 import {machineTimeline} from './machine-timeline-21.js';
@@ -97,6 +98,11 @@ async function userModules(request,db,user,row){
  return reply(await roster(db,flags(currentGlobal)));
 }
 export default {
+ async scheduled(_event,env,ctx){
+  if(env.PRINTPILOT_TEST_ENV!==TEST_MARKER||!env.DB)return;
+  const runtime=makeMatrixTestRuntime(env,'https://'+TEST_HOST);
+  if(runtime)ctx.waitUntil(runtime.service.reconcile());
+ },
  async fetch(request,env,ctx){
   const u=new URL(request.url);
   if(u.protocol!=='https:'||u.host!==TEST_HOST)return failure(404,'Nur isolierte 2.1-Test-URL');
@@ -113,15 +119,34 @@ export default {
    const user={email,role:found.role,superadmin:found.role==='admin'&&found.owner===1};
    const row=await readConfig(db);if(!validRow(row))return failure(503,'Modulkonfiguration nicht bestätigt');
    const global=flags(row),path=u.pathname;
+   const matrix=makeMatrixTestRuntime(env,u.origin);
+   const finishAdmin=async response=>{
+    if(matrix&&request.method!=='GET'&&response.ok){
+     const job=matrix.service.reconcile().catch(()=>{});
+     if(typeof ctx.waitUntil==='function')ctx.waitUntil(job);else await job;
+    }
+    return response;
+   };
+   if(path==='/settings/messenger')return user.superadmin?(matrix&&request.method==='GET'?html(matrix.adminHtml()):failure(503,'Matrix-Testverwaltung nicht eingerichtet')):failure(403,'Nur SUPERADMIN');
+   if(path==='/api/v2/test/matrix')return user.superadmin?(matrix?await matrix.adminHttp(request,user):failure(503,'Matrix-Testverwaltung nicht eingerichtet')):failure(403,'Nur SUPERADMIN');
    if(path==='/settings/accounts')return user.superadmin?(request.method==='GET'?html(accountsHtml()):failure(405,'Methode nicht erlaubt')):failure(403,'Nur SUPERADMIN');
-   if(path==='/api/v2/test/accounts')return await accountAdmin(request,db,user);
+   if(path==='/api/v2/test/accounts')return finishAdmin(await accountAdmin(request,db,user));
    if(path==='/settings/users')return user.superadmin?(request.method==='GET'?html(usersSettingsHtml()):failure(405,'Methode nicht erlaubt')):failure(403,'Nur SUPERADMIN');
-   if(path==='/api/v2/test/user-modules')return await userModules(request,db,user,row);
+   if(path==='/api/v2/test/user-modules')return finishAdmin(await userModules(request,db,user,row));
    if(path==='/settings')return user.superadmin?(request.method==='GET'?html(settingsHtml()):failure(405,'Methode nicht erlaubt')):failure(403,'Nur SUPERADMIN');
-   if(path==='/api/v2/test/modules')return await settings(request,db,user,row);
+   if(path==='/api/v2/test/modules')return finishAdmin(await settings(request,db,user,row));
    const grant=user.superadmin?null:await db.prepare('SELECT * FROM test_user_module_grants WHERE email=?').bind(email).first();
    if(grant&&!validRow(grant))return failure(503,'Benutzerrechte nicht bestätigt');
    const active=user.superadmin?global:effective(global,grant?flags(grant):emptyGrants(),user.role);
+   if(path==='/messenger'||path==='/matrix-login'||prefix(path,'/api/matrix')||prefix(path,'/matrix-assets')){
+    if(!active.messenger||user.role==='display')return failure(403,'Messenger nicht freigeschaltet');
+    if(matrix){
+     if(prefix(path,'/api/matrix'))return matrix.http(request,{access:{getIdentity:async()=>({...identity,email})}});
+     if(prefix(path,'/matrix-assets'))return matrix.asset(request);
+     return request.method==='GET'?matrix.shell():failure(405,'Methode nicht erlaubt');
+    }
+    if(path!=='/messenger')return failure(503,'Matrix-Test noch nicht eingerichtet');
+   }
    const target=path==='/'&&request.method==='GET'&&active.production?new Request(new URL('/preview-21',u),request):request;
    if(path==='/'&&request.method==='GET'&&!active.production)return html(landingHtml(active,user.superadmin,user.role));
    const targetPath=new URL(target.url).pathname,key=moduleFor(targetPath);
@@ -131,7 +156,7 @@ export default {
    if(targetPath==='/api/v2/audit'&&['production','comments','materials','purchases'].some(k=>!active[k]))return failure(403,'Modulübergreifendes Protokoll eingeschränkt');
    if(targetPath==='/api/v2/audit'&&request.method==='GET'&&!user.superadmin){
     if(user.role!=='admin')return failure(403,'Nur Administrator');
-    const events=await db.prepare("SELECT event_id,timestamp,actor,action,entity_type,entity_id FROM audit_log WHERE entity_type NOT IN ('module-config','user-module-grant','test-account') ORDER BY timestamp DESC LIMIT 100").all();
+    const events=await db.prepare("SELECT event_id,timestamp,actor,action,entity_type,entity_id FROM audit_log WHERE entity_type NOT IN ('module-config','user-module-grant','test-account','matrix-admin') ORDER BY timestamp DESC LIMIT 100").all();
     return reply({events:events.results||[]});
    }
    if(targetPath==='/api/v2/comment-unread'||/^\/api\/v2\/jobs\/[^/]+\/comments\/read$/.test(targetPath))return await commentReads(target,db,user);

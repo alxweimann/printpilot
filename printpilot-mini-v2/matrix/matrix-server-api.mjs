@@ -33,9 +33,42 @@ export function makeSynapseRevocationClient({homeserver,serverName,adminToken,te
  async function managed(id){
   const u=await request(path(id));if(u?.name!==id||u.admin!==false||u.is_guest===true||u.deactivated===true)throw Error('Account not safe to manage');return u;
  }
+ function assertExternal(account,{provider,subject}){
+  if(!Array.isArray(account.external_ids)||account.external_ids.length!==1||account.external_ids[0].auth_provider!==provider||account.external_ids[0].external_id!==subject)throw Error('SSO identity mismatch');
+ }
  return Object.freeze({
-  async lockAndRevoke(id){
-   const account=await managed(id);
+  async provision(id,{provider,subject,initials}){
+   if(!/^oidc-[a-zA-Z0-9_-]+$/.test(provider)||typeof subject!=='string'||!subject||subject.length>255)throw Error('Invalid SSO mapping');
+   let account;
+   try{account=await managed(id)}catch(e){
+    if(e.status!==404)throw e;
+    // A password is deliberately absent; the only sign-in is the configured IdP.
+    await request(path(id),{method:'PUT',body:{admin:false,displayname:initials,external_ids:[{auth_provider:provider,external_id:subject}]}});
+    account=await managed(id);
+   }
+   assertExternal(account,{provider,subject});
+   if(account.locked===true)await request(path(id),{method:'PUT',body:{locked:false}});
+   const after=await managed(id);assertExternal(after,{provider,subject});
+   if(after.locked!==false)throw Error('Matrix account activation not confirmed');
+   return {active:true};
+  },
+  async listDevices(id,external){
+   const account=await managed(id);if(external)assertExternal(account,external);
+   const inventory=await request(path(id)+'/devices');
+   if(!Array.isArray(inventory.devices))throw Error('Device inventory unavailable');
+   return inventory.devices.map(d=>({deviceId:d.device_id,displayName:d.display_name??'',lastSeen:d.last_seen_ts??null}));
+  },
+  async revokeDevice(id,deviceId,external){
+   const account=await managed(id);if(external)assertExternal(account,external);
+   if(typeof deviceId!=='string'||!deviceId||deviceId.length>255)throw Error('Invalid device');
+   await request(path(id)+'/delete_devices',{method:'POST',body:{devices:[deviceId]}});
+   const after=await request(path(id)+'/devices');
+   if(!Array.isArray(after.devices)||after.devices.some(d=>d.device_id===deviceId))throw Error('Device revocation not confirmed');
+   return {revoked:true};
+  },
+  async lockAndRevoke(id,external){
+   let account;try{account=await managed(id)}catch(e){if(external&&e.status===404)return {locked:true,devicesRevoked:0};throw e}
+   if(external)assertExternal(account,external);
    if(account.locked!==true)await request(path(id),{method:'PUT',body:{locked:true}});
    if((await managed(id)).locked!==true)throw Error('Matrix account lock not confirmed');
    const inventory=await request(path(id)+'/devices');

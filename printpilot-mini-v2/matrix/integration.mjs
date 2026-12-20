@@ -19,6 +19,7 @@ import {readMatrixAuthorization} from './authorization-db.mjs';
 import {makeMatrixLoginBroker} from './login-broker.mjs';
 import {makeMatrixTokenClient,makeSynapseRevocationClient} from './matrix-server-api.mjs';
 import {reconcileMatrixRevocations} from './revocation.mjs';
+import {makeMatrixLifecycle} from './lifecycle.mjs';
 const base=process.env.PP_MATRIX_TEST_URL,secret=process.env.PP_MATRIX_TEST_REGISTRATION;
 if(process.env.PP_MATRIX_DISPOSABLE!=='true'||!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(base||'')||!secret||secret.length<32)throw Error('Local disposable test only');
 logger.setLevel('silent');
@@ -195,6 +196,54 @@ try{
   assert.equal((await passwordLogin(brokerAccount)).access_token,undefined);
   await assert.rejects(admin.lockAndRevoke(adminLogin.user_id));
   console.log('PASS: real single-use Matrix login token, pinned identity/device, store confirmation, account lock and all device tokens revoked.');
+  phase='real managed SSO account provisioning and individual device revocation';
+  const managedConfig={...brokerConfig,provider:'oidc-printpilot-test'},service=makeMatrixLifecycle(authDb,admin,managedConfig);
+  const managedEmail='managed@example.test',subject='fictional-immutable-subject';
+  authSql.exec("INSERT INTO users(email,role,initials) VALUES('managed@example.test','user','MA'); INSERT INTO test_user_module_grants(email,messenger,updated_by) VALUES ('managed@example.test',1,'test')");
+  assert.equal((await service.ensureAccount({email:managedEmail,subject})).status,'active');
+  const managedRow=authSql.prepare('SELECT * FROM test_matrix_identities WHERE email=?').get(managedEmail);
+  const managedId=managedRow.matrix_user_id,managedName=managedId.slice(1,managedId.indexOf(':')),external={provider:managedConfig.provider,subject};
+  assert.deepEqual(await admin.listDevices(managedId,external),[]);
+  assert.equal((await service.ensureAccount({email:managedEmail,subject:'mismatch'})).status,'denied');
+  // Give only this disposable fictional account a password in order to mint
+  // a native test login token without a configured external OIDC provider.
+  const testPassword=randomBytes(24).toString('hex');
+  assert.equal((await raw('/_synapse/admin/v2/users/'+encodeURIComponent(managedId),{method:'PUT',token:adminLogin.access_token,body:{password:testPassword}})).status,200);
+  const sourceAccount={name:managedName,password:testPassword},managedSource=await passwordLogin(sourceAccount);
+  assert.ok(managedSource.access_token);
+  const firstMint=await raw('/_matrix/client/v1/login/get_token',{method:'POST',token:managedSource.access_token,body:{}});
+  assert.equal(firstMint.status,401);
+  const secondMint=await raw('/_matrix/client/v1/login/get_token',{method:'POST',token:managedSource.access_token,body:{auth:{type:'m.login.password',identifier:{type:'m.id.user',user:managedName},password:testPassword,session:firstMint.data.session}}});
+  assert.equal(secondMint.status,200);
+  const mb=makeMatrixLoginBroker(authDb,matrix,managedConfig),start=await mb.begin({email:managedEmail});
+  assert.equal(start.allowed,true);
+  const onRevocation=async bindingId=>{
+   const before=await service.devices(managedEmail);assert.equal(before.find(d=>d.bindingId===bindingId)?.storeReady,true);
+   assert.equal((await service.revokeDevice(managedEmail,bindingId)).status,'revoked');
+   const after=await admin.listDevices(managedId,external);
+   assert.ok(after.some(d=>d.deviceId===managedSource.device_id));assert.ok(!after.some(d=>d.deviceId===before.find(d=>d.bindingId===bindingId).deviceId));
+   assert.equal((await raw('/_matrix/client/v3/account/whoami',{token:managedSource.access_token})).status,200);
+  };
+  if(process.env.PP_MATRIX_BROWSER_TEST==='true'){
+   phase='real Chromium browser and device revocation';
+   const {testBrowser}=await import('./browser-integration.mjs');
+   await testBrowser({base,broker:mb,db:authDb,service,config:managedConfig,email:managedEmail,state:start.state,loginToken:secondMint.data.login_token,onRevocation});
+  }else{
+   const grant=await mb.exchange({email:managedEmail},{state:start.state,loginToken:secondMint.data.login_token});
+   assert.equal(grant.allowed,true);
+   assert.equal((await mb.confirmStore({email:managedEmail,bindingId:grant.bindingId})).allowed,true);
+   await onRevocation(grant.bindingId);
+   assert.ok([401,403].includes((await raw('/_matrix/client/v3/account/whoami',{token:grant.grant.accessToken})).status));
+  }
+  phase='real durable permission change and managed reactivation';
+  authSql.exec("UPDATE test_user_module_grants SET messenger=0 WHERE email='managed@example.test'; UPDATE test_user_module_grants SET messenger=1 WHERE email='managed@example.test'");
+  assert.equal((await service.ensureAccount({email:managedEmail,subject})).status,'pending');
+  assert.equal((await service.reconcile()).accounts.find(a=>a.email===managedEmail)?.status,'revoked');
+  assert.equal((await service.reactivate(managedEmail)).status,'active');
+  assert.equal((await admin.listDevices(managedId,external)).length,0);
+  assert.ok([401,403].includes((await raw('/_matrix/client/v3/account/whoami',{token:managedSource.access_token})).status));
+  console.log('PASS: real managed SSO mapping, single-device removal preserves other sessions, durable revocation and explicit reactivation.');
+
 
  }finally{try{if(persistent)await persistent.lock()}finally{authSql.close()}}
  phase='verified devices and recovery';

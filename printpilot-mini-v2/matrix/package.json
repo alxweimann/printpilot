@@ -1,1 +1,1 @@
-{"name":"printpilot-matrix-isolated-test","private":true,"type":"module","scripts":{"test:integration":"node integration.mjs"},"dependencies":{"matrix-js-sdk":"45.4.0"},"devDependencies":{"fake-indexeddb":"6.2.4"}}
+{"name":"printpilot-matrix-isolated-test","private":true,"type":"module","scripts":{"test:integration":"node integration.mjs"},"dependencies":{"matrix-js-sdk":"45.4.0"},"devDependencies":{"esbuild":"0.28.2","fake-indexeddb":"6.2.4","playwright":"1.62.1"}}

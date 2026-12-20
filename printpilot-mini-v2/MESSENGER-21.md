@@ -335,3 +335,98 @@ bestätigte Remote-Kontosperre, Ungültigkeit aller beiden Testgeräte-Tokens,
 Anmeldeverweigerung nach Sperre und Schutz des Synapse-Admin-Kontos.
 Erneuter Login desselben Geräts ist zusätzlich durch den Broker-Unit-Test
 abgedeckt. Kein tatsächlicher Browser-/SSO-Provider-Test und kein Deployment.
+
+## Abschluss des isolierten Messenger-Entwicklungsstands
+
+Die finale Test-Integration ist in der geschützten 2.1-Worker-Codebasis
+vorhanden, **nicht aktiviert und nicht bereitgestellt**. Das bisherige
+Vorschau-/Produktivverhalten bleibt ohne die expliziten Matrix-Testbindungen
+unverändert.
+
+- Automatische Kontoanlage erst nach verifizierter Anmeldung eines aktiven,
+  individuell berechtigten Mitarbeiters. Eine einmalig gebundene unveränderliche
+  SSO-Identität darf nicht zu einem anderen E-Mail-Konto oder Subject wechseln.
+  Synapse-Konten erhalten keine vom Broker gespeicherten Passwörter.
+- SUPERADMIN-Ansicht unter `/settings/messenger`: Konto-/Gerätestatus,
+  Einzelgerätewiderruf, ausdrückliche Wiederaktivierung nach bestätigter
+  Kontosperre, manueller Rechteabgleich. Automatische Provisionierung,
+  Zustandsänderungen und Administrationsaktionen werden protokolliert.
+- Datenbank-Trigger persistieren Rechteentzug in derselben Rechtetransaktion,
+  selbst bei sofortiger erneuter Freigabe. Geschützte Rechteänderungen stoßen
+  den Abgleich an; ein isolierter Scheduled-Handler kann ausstehende Aktionen
+  wiederholen. Kein Cron wurde eingerichtet. Admin-Operationen werden durch
+  einen DB-Lock serialisiert. Nach einem Prozessabsturz muss ein Betreiber
+  verifizieren, dass kein Job mehr läuft, und erst dann einen eventuell
+  verbliebenen Lock administrativ entfernen; niemals per Browser.
+- Gerätewiderruf sperrt die Bindung sofort lokal und wartet gegebenenfalls
+  auf einen in-flight Login, bevor der einzelne Matrix-Gerätetoken entfernt
+  wird. Andere Geräte bleiben aktiv. Eine widerrufene Bindung kann aus dem
+  Browser-Cookie entfernt und durch ein neues Gerät ersetzt werden. Bereits
+  auf verlorenen Geräten gespeicherte Daten/Schlüssel können dadurch **nicht**
+  rückwirkend gelöscht werden. Raum- und Schlüsselhistorie werden bei
+  Kontosperrung nicht absichtlich gelöscht.
+- Geschützte Messenger-Seite, Callback, API und Browser-Assets sind hinter
+  der globalen und persönlichen Modulprüfung des Test-Workers vorgesehen.
+  Der Browser-Build bündelt das fest gepinnte SDK und liefert dessen native
+  WebAssembly separat aus. Kein Legacy-Chat-Fallback im aktivierten Matrix-
+  Pfad. SSO-UIA-Fallback für Cross-Signing nutzt den offiziellen
+  Matrix-Authentifizierungsdialog; keine Passwortabfrage in PrintPilot.
+- Automatisierte Checks: `npm test`, `node matrix/build-browser.mjs`,
+  `PP_MATRIX_BROWSER_TEST=true bash matrix/run-integration.sh` (mit den
+  gepinnten Synapse-Abhängigkeiten und Chromium; optional
+  `PP_CHROMIUM_PATH` für ein installiertes alternatives Binary).
+  Der GitHub-Workflow ist ausschließlich für Tests, ohne Cloud-Secrets.
+
+### Noch notwendige Schritte vor Live-Betrieb (nach Hosting-Entscheidung)
+
+1. Separaten Synapse-Host, signierte HTTPS-Verbindungen, gesicherte
+   persistente DB, Backups/Wiederherstellung, Patch- und Monitoring-Prozess
+   einrichten. Admin-API ausschließlich aus dem Broker-Netz bzw. hinter
+   administrativer Zugriffskontrolle erreichbar machen. Keine offene
+   Registrierung, keine Admin-Impersonation, kein Login-Token-Minting über
+   bestehende Sitzungen im Produktivbetrieb. Browserzugriff auf reguläre
+   Matrix-Client-Endpunkte, aber POST-Login nur über den Broker (Proxy-Gate
+   einschließlich aller API-Versionen); fremde Matrix-Clients und Föderation
+   explizit sperren. Sonst könnten direkte SSO-Logins außerhalb PrintPilot
+   Geräte ohne PrintPilot-Bindung anlegen. Diese Einschränkung wurde nicht
+   an einem realen Proxy verifiziert. Kontowiderruf entfernt alle Remote-
+   Geräte; Einzelgeräteverwaltung betrifft die PrintPilot-gebundenen Geräte.
+2. Tatsächlichen vertrauenswürdigen OIDC-Provider in Access und Synapse
+   konfigurieren und die Übereinstimmung des unveränderlichen
+   `user_uuid` mit dem Matrix-`external_id` des Providers nachweisen – keine
+   E-Mail-Gleichheit als Ersatz. Erst dann die explizite Testbestätigung
+   setzen. SSO-Redirect-Whitelist nur für den geschützten Test-Origin;
+   Callback-Query und Tokens nicht loggen, keine Drittressourcen.
+   Der lokale Test nutzt einen nativen einmaligen Synapse-Login-Token als
+   Ersatz für den noch nicht gewählten externen IdP.
+3. Isolierte Test-DB mit frischem `matrix/test-authorization-schema.sql`
+   initialisieren, nur nach Marker-/Schema-Prüfung; diese Datei ist keine
+   produktive Migration und darf nicht erneut auf bereits vorhandenes
+   Schema angewandt werden. Falls eine ältere Versuchsdatenbank existiert,
+   separate geprüfte Upgrade-Migration erstellen. Browser-Build
+   `matrix/dist` als authentifizierte Asset-Bindung bereitstellen.
+   `MATRIX_TEST_ENABLE` und `MATRIX_TEST_IDP_SUBJECT_CONFIRMED` müssen
+   dem Testmarker entsprechen. Ferner `MATRIX_HOMESERVER`,
+   `MATRIX_SERVER_NAME`, `MATRIX_SSO_PROVIDER`, geheimes
+   `MATRIX_ADMIN_TOKEN` und geschützte `MATRIX_ASSETS` konfigurieren.
+4. Rechte-Abgleich-Cron im separaten Test-Worker konfigurieren, überwachen
+   und Fehler alarmieren. Rechteentzug ist lokal sofort, Remote-Widerruf
+   erst nach erfolgreicher Synapse-Bestätigung. Solange der Host offline
+   ist, bleiben bestehende Remote-Tokens möglicherweise bis zum Abgleich
+   nutzbar; kein falscher Erfolg wird angezeigt.
+5. Mit endgültigem IdP die Login-/UIA-SSO-Kette, HTTPS/Proxy-Regeln,
+   realen Safari-/iOS-/Android-Geräten, geräteübergreifende Verifizierung
+   und Backup-Wiederherstellung end-to-end abnehmen. Chromium mit
+   Smartphone-Viewport ist kein Nachweis echter iOS-/Android-Hardware.
+   Keine produktiven Konten, Kundentexte oder Schlüssel in den Tests.
+
+**Abschlussvalidierung:** 168/168 lokale Tests bestanden; vollständiger
+Synapse-Test inklusive tatsächlicher Kontoanlage mit externer Zuordnung,
+einzelnem Gerätewiderruf bei weiter gültigem anderem Gerätetoken, dauerhaftem
+Rechteentzug, expliziter Reaktivierung sowie sämtlichen bisherigen E2EE-,
+SAS- und Recovery-Tests bestanden. Echter Chromium-Headless-Test bei
+393 × 852 CSS-Pixeln mit nativer WebAssembly/IndexedDB, Entsperrung,
+Cookie-Sicherheitsattributen, Callback-Bereinigung, Geräte-Rechteentzug
+und SUPERADMIN-Ansicht bestanden. Der Browser verwendet ausschließlich
+interne Test-Origin-Routen zu einem temporären Loopback-Synapse, keine
+produktive Infrastruktur. Kein Deployment.

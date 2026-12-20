@@ -43,3 +43,17 @@ Ein eigener Downloadbereich für die vorhandenen PrintPilot-InDesign-Skripte und
 - Downloadbereich als eigenständig schaltbares Modul, einschließlich serverseitiger Berechtigungen bei den Downloads.
 
 Die beiden Erweiterungen sind verbindlich für später vorgemerkt. Ihre genaue Umsetzungsreihenfolge und Freigabe zur produktiven Verarbeitung werden beim jeweiligen Entwicklungsstart festgelegt. Diese Roadmap ist keine Implementierung der zusätzlichen Module.
+
+### Kalkulation und Angebotserstellung
+
+Verbindliche Designvorgabe: **Vorne möglichst einfach, im Hintergrund leistungsfähig.** Keine überladene ERP-Oberfläche, keine unnötigen Pflichtfelder oder Untermenüs. Ein kompakter, dunkler, gut lesbarer Kalkulationsdialog in der etablierten PrintPilot-Gestaltung mit sinnvollen Voreinstellungen.
+
+- Ein zentraler Arbeitsbereich: Produkt, Endformat, Auflage, Papier/Material, Farbigkeit, Druckmaschine und Weiterverarbeitung; nur produktrelevante Felder anzeigen.
+- Automatische Nutzen- und Druckbogenberechnung inklusive Makulatur, Klick- bzw. Maschinenkosten, Papier-/Materialkosten aus dem Materialstamm sowie Einrichtungs- und Weiterverarbeitungskosten.
+- Zentrale Verwaltung der Kalkulationsgrundlagen und individuell einstellbarer Gewinnaufschlag. Keine wiederholte Eingabe von Stammdaten je Auftrag.
+- Transparente Herstellkosten und Netto-Verkaufspreis; Beispielbeträge aus Entwürfen sind keine verbindlichen Tarife.
+- Produktgruppen: Flyer/Folder, Broschüren, Visitenkarten, Briefpapier, Plakate, Aufkleber, Großformatdruck und freie Kalkulation.
+- Workflow: Kalkulation → Angebot → Produktionsauftrag. Bereits erfasste Daten übernehmen, langfristig daraus Materialbedarf und Produktionszeiten ableiten.
+- Modulfreigaben und serverseitige Rechte wie bei den bisherigen Modulen; tatsächliche Preise, Kundendaten und Kalkulationsgrundlagen geschützt halten.
+
+Zuerst die einfache Kernkalkulation entwickeln und testen, danach Angebotserstellung und Übergabe an die Produktionsplanung ergänzen. Die Details der Rechenlogik und realen Maschinen-/Materialparameter werden bei der Umsetzung festgelegt. Diese Ergänzung ist eine Planungsvorgabe, keine bereits implementierte Funktion.

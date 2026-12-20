@@ -63,7 +63,7 @@ function config(id,enabled=false){
 async function smoke(){
  for(let retry=0;retry<6;retry++){
   let ok=true;
-  for(const path of ['/','/preview-21','/materials','/purchases','/messenger','/settings','/api/v2/test/modules','/api/v2/jobs','/api/v2/materials','/api/v2/purchases','/api/v2/messenger','/periodicals','/api/v2/periodicals','/personnel','/api/v2/personnel']){
+  for(const path of ['/','/preview-21','/materials','/purchases','/messenger','/settings','/api/v2/test/modules','/api/v2/jobs','/api/v2/materials','/api/v2/purchases','/api/v2/messenger','/periodicals','/api/v2/periodicals','/personnel','/api/v2/personnel','/adressmanager/','/api/v2/adressmanager/access']){
    const res=await fetch('https://'+HOST+path,{redirect:'manual',headers:{'CF-Access-Authenticated-User-Email':'spoof@example.test','CF-Access-Jwt-Assertion':'invalid-test-token'}});
    if(![302,303,307,308,401,403].includes(res.status)){ok=false;break}
    if([302,303,307,308].includes(res.status)){

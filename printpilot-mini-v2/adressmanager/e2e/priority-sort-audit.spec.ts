@@ -1,0 +1,43 @@
+import {test,expect} from '@playwright/test';
+import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
+import {readFile} from 'node:fs/promises';
+
+test('clear priority 1/2, numeric 1–9 and 9–1, alphabetic A–Z and Z–A, automatic number audit',async({page})=>{
+ test.setTimeout(120000);
+ const headers=['Post','Zahlenfeld','Buchstabenfeld'];
+ const records=[['67000','10','Beta'],['67000','2','Zeta'],['67000','3','Alpha'],['67000','12','Gamma']];
+ const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([headers,...records]),'Daten');
+ await page.goto('/');
+ await page.locator('.am-welcome input[type=file]').setInputFiles({name:'sort-probe.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(XLSX.write(wb,{bookType:'xlsx',type:'buffer'}))});
+ await page.getByRole('button',{name:'Schritt 4: Daten'}).click();
+ const add=page.getByRole('button',{name:'+ Weiteres Kriterium'});
+ await add.click();
+ await page.getByLabel('Sortierfeld 1').selectOption('Buchstabenfeld');
+ await add.click();
+ await page.getByLabel('Sortierfeld 2').selectOption('Zahlenfeld');
+ await expect(page.getByLabel('Priorität 1')).toBeVisible();
+ await expect(page.getByLabel('Priorität 2')).toBeVisible();
+ await page.getByRole('button',{name:'Sortierkriterium 2 nach oben'}).click();
+ await expect(page.getByLabel('Sortierfeld 1')).toHaveValue('Zahlenfeld');
+ await expect(page.getByLabel('Sortierrichtung 1')).toContainText('1–9');
+ const rows=async()=>{
+   await page.getByRole('button',{name:'Schritt 5: Export'}).click();
+   await page.getByRole('checkbox',{name:/Dieses Mailing benötigt keine GiroCodes/}).check();
+   await expect(page.getByText('Export freigegeben')).toBeVisible();
+   const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:/Produktionspaket.*herunterladen/}).click()]);
+   const zip=await JSZip.loadAsync(await readFile(await download.path()));
+   const parsed=new TextDecoder('utf-16le').decode(await zip.file('Variablen.txt')!.async('uint8array')).replace(/^\uFEFF/,'').split('\r\n').map(v=>v.split('\t'));
+   expect(parsed.slice(1).map(x=>x[parsed[0].indexOf('AM_Nummerierung')])).toEqual(['*1*','*2*','*3*','*4*']);
+   return parsed.slice(1).map(x=>x[2]);
+ };
+ expect(await rows()).toEqual(['2','3','10','12']);
+ await page.getByRole('button',{name:'Schritt 4: Daten'}).click();
+ await page.getByLabel('Sortierrichtung 1').selectOption('desc');
+ expect(await rows()).toEqual(['12','10','3','2']);
+ await page.getByRole('button',{name:'Schritt 4: Daten'}).click();
+ await page.getByRole('button',{name:'Sortierkriterium 2 nach oben'}).click();
+ await expect(page.getByLabel('Sortierrichtung 1')).toContainText('A–Z');
+ await page.getByLabel('Sortierrichtung 1').selectOption('desc');
+ expect(await rows()).toEqual(['2','12','10','3']);
+});

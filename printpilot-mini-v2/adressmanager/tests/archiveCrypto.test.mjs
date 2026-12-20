@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+import { webcrypto } from 'node:crypto';
+const source=readFileSync(new URL('../src/archiveCrypto.ts',import.meta.url),'utf8');
+const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const {encryptArchive,decryptArchive}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+globalThis.crypto ||= webcrypto;
+test('archive encryption roundtrip',async()=>{const data=new Uint8Array([80,75,3,4]);const output=await encryptArchive(data,'a-strong-password-2026');assert.deepEqual(await decryptArchive(output,'a-strong-password-2026'),data);});
+test('different ciphertext for same input',async()=>{const a=await encryptArchive(new Uint8Array([1]),'a-strong-password-2026');const b=await encryptArchive(new Uint8Array([1]),'a-strong-password-2026');assert.notDeepEqual(a,b);});
+test('wrong password fails',async()=>{const a=await encryptArchive(new Uint8Array([1]),'a-strong-password-2026');await assert.rejects(()=>decryptArchive(a,'different-password-2026'));});
+test('modified archive fails',async()=>{const a=await encryptArchive(new Uint8Array([1]),'a-strong-password-2026');a[a.length-1]^=1;await assert.rejects(()=>decryptArchive(a,'a-strong-password-2026'));});

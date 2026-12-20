@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import JSZip from 'jszip';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+import { webcrypto } from 'node:crypto';
+const source = readFileSync(new URL('../src/productionRun.ts', import.meta.url), 'utf8');
+const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+const { fileManifest, createRunManifest } = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));
+test('ZIP bytes survive roundtrip and retain manifest hashes', async () => {
+  globalThis.crypto ||= webcrypto;
+  const zip = new JSZip();
+  const bytes = new Uint8Array([255,254,65,0,66,0]);
+  const checksum = await fileManifest('Variablen.txt', bytes);
+  const run = createRunManifest({runId:'RUN-ZIP',createdAt:'2026-10-31T00:00:00Z',projectId:null,recordCount:1,fieldCount:2,sourceSha256:checksum.sha256,files:[checksum]});
+  zip.file('Variablen.txt', bytes);
+  zip.file('Produktionslauf.json', JSON.stringify(run));
+  const packed = await zip.generateAsync({type:'uint8array',compression:'DEFLATE'});
+  const extracted = await JSZip.loadAsync(packed);
+  const output = await extracted.file('Variablen.txt').async('uint8array');
+  assert.deepEqual(output, bytes);
+  assert.equal((await fileManifest('Variablen.txt', output)).sha256, checksum.sha256);
+  assert.equal(JSON.parse(await extracted.file('Produktionslauf.json').async('string')).recordCount, 1);
+});

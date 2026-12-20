@@ -1,0 +1,41 @@
+name: PrintPilot AdressManager – isolated checks
+on:
+  push:
+    branches:
+      - feature/printpilot-mini-v2-1
+    paths:
+      - 'printpilot-mini-v2/adressmanager/**'
+      - 'printpilot-mini-v2/src/adressmanager-21.js'
+      - 'printpilot-mini-v2/src/test-worker-21.js'
+      - 'printpilot-mini-v2/src/module-settings-ui.js'
+      - 'printpilot-mini-v2/test/test-environment-21.test.mjs'
+      - '.github/workflows/printpilot-adressmanager-checks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    if: github.ref == 'refs/heads/feature/printpilot-mini-v2-1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: printpilot-mini-v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: PrintPilot regression and module authorization checks
+        run: npm test
+      - name: Install pinned AdressManager dependencies and Chromium
+        run: |
+          npm ci --prefix adressmanager --ignore-scripts --no-audit --no-fund
+          cd adressmanager
+          npx playwright install --with-deps chromium
+      - name: Existing AdressManager regression and protected build
+        run: |
+          npm run --prefix adressmanager test
+          npm run --prefix adressmanager test:e2e -- --retries=0
+          npm run --prefix adressmanager build:protected
+          npm run --prefix adressmanager test:protected

@@ -34,6 +34,9 @@ async function verify(){
  ensure(w?.name===W&&w.id===WORKER&&w.subdomain?.enabled===true&&w.subdomain?.previews_enabled===false,'Exact test worker or route not verified');
  ensure(d?.name===D&&d.uuid===ID&&d.jurisdiction==='eu','Exact test database not verified');
  ensure(Array.isArray(bindings)&&bindings.some(b=>b.name==='DB'&&b.type==='d1'&&b.id===ID)&&bindings.some(b=>b.name==='PRINTPILOT_TEST_ENV'&&b.text===MARK),'Binding mismatch');
+ // The generated combined entrypoint retains the actual Access context.
+ // A later Matrix configuration must not be overwritten by this legacy updater.
+ ensure(bindings.every(b=>['DB','PRINTPILOT_TEST_ENV'].includes(b.name)),'Additional Worker bindings present; use a purpose-built combined deployment, no mutation');
  const matches=apps.filter(a=>a.name===W+' - Cloudflare Workers');
  ensure(matches.length===1,'Test access app missing/ambiguous');
  const app=(await api('/access/apps/'+matches[0].id,{credential:access})).result;
@@ -60,14 +63,14 @@ async function ensureUserGrantsSchema(){
  for(const table of ['test_module_config','test_user_module_grants']){
   const columns=await schemaQuery('PRAGMA table_info('+table+')');
   ensure(columns.length>0,'Missing protected test schema');
-  for(const name of ['periodicals','personnel'])if(!columns.some(c=>c.name===name))await schemaQuery('ALTER TABLE '+table+' ADD COLUMN '+name+' INTEGER NOT NULL DEFAULT 0 CHECK('+name+' IN (0,1))');
+  for(const name of ['periodicals','personnel','adressmanager'])if(!columns.some(c=>c.name===name))await schemaQuery('ALTER TABLE '+table+' ADD COLUMN '+name+' INTEGER NOT NULL DEFAULT 0 CHECK('+name+' IN (0,1))');
  }
  await schemaQuery(fs.readFileSync('scripts/v21-test-periodicals.sql','utf8'));
  await schemaQuery(fs.readFileSync('scripts/v21-test-personnel.sql','utf8'));
  await schemaQuery(fs.readFileSync('scripts/v21-test-comment-reads.sql','utf8'));
  await schemaQuery(fs.readFileSync('scripts/v21-test-machine-planning.sql','utf8'));
  const columns=await schemaQuery('PRAGMA table_info(test_user_module_grants)');
- const names=['email','production','comments','materials','purchases','messenger','periodicals','personnel','revision','updated_at','updated_by'];
+ const names=['email','production','comments','materials','purchases','messenger','periodicals','personnel','adressmanager','revision','updated_at','updated_by'];
  ensure(columns.length===names.length&&names.every(name=>columns.some(c=>c.name===name))&&columns[0]?.pk===1,'Test-only grants table columns do not match');
  const q=await schemaQuery('SELECT count(*) AS n FROM test_user_module_grants');
  ensure(Number.isSafeInteger(q[0]?.n)&&q[0].n>=0,'Test-only grants table could not be verified');
@@ -75,7 +78,7 @@ async function ensureUserGrantsSchema(){
 async function smoke(){
  for(let retry=0;retry<6;retry++){
   let ok=true;
-  for(const path of ['/','/preview-21','/settings','/settings/users','/settings/accounts','/materials','/purchases','/messenger','/api/v2/test/modules','/api/v2/test/user-modules','/api/v2/test/accounts','/api/v2/jobs','/api/v2/materials','/api/v2/purchases','/api/v2/messenger','/periodicals','/api/v2/periodicals','/personnel','/api/v2/personnel']){
+  for(const path of ['/','/preview-21','/settings','/settings/users','/settings/accounts','/materials','/purchases','/messenger','/api/v2/test/modules','/api/v2/test/user-modules','/api/v2/test/accounts','/api/v2/jobs','/api/v2/materials','/api/v2/purchases','/api/v2/messenger','/periodicals','/api/v2/periodicals','/personnel','/api/v2/personnel','/adressmanager/','/api/v2/adressmanager/access']){
    const res=await fetch('https://'+HOST+path,{redirect:'manual',headers:{'CF-Access-Authenticated-User-Email':'spoof@example.test','CF-Access-Jwt-Assertion':'invalid-test-token'}});
    if(![302,303,307,308,401,403].includes(res.status)){ok=false;break}
    if([302,303,307,308].includes(res.status)){const h=res.headers.get('location');if(!h){ok=false;break}const u=new URL(h,'https://'+HOST);if(u.protocol!=='https:'||!u.hostname.endsWith('.cloudflareaccess.com')){ok=false;break}}
@@ -88,8 +91,15 @@ async function smoke(){
 async function main(){
  await verify();await smoke();
  console.log('Verified exact existing isolated worker, EU D1, binding, single-owner Access and anonymous protection. No old resources targeted.');
+ // Build before any database mutation. This entry embeds only reviewed local
+ // artifacts without using Cloudflare's static-assets router (ctx.access).
+ for(const args of [['ci','--prefix','adressmanager','--ignore-scripts','--no-audit','--no-fund'],['run','--prefix','adressmanager','build:protected']]){
+  const build=spawnSync('npm',args,{stdio:'inherit',env:process.env});
+  ensure(!build.error&&build.status===0,'AdressManager protected build failed');
+ }
+ ensure(fs.existsSync('adressmanager/dist-protected/worker-entry.mjs'),'Protected entrypoint missing');
  await ensureUserGrantsSchema();
- const config={name:W,main:'src/test-worker-21.js',compatibility_date:'2026-11-08',workers_dev:true,preview_urls:false,vars:{PRINTPILOT_TEST_ENV:MARK},d1_databases:[{binding:'DB',database_name:D,database_id:ID,migrations_dir:'migrations'}]};
+ const config={name:W,main:'adressmanager/dist-protected/worker-entry.mjs',compatibility_date:'2026-11-08',workers_dev:true,preview_urls:false,vars:{PRINTPILOT_TEST_ENV:MARK},d1_databases:[{binding:'DB',database_name:D,database_id:ID,migrations_dir:'migrations'}]};
  const file='wrangler-v21-test-update.generated.json';fs.writeFileSync(file,JSON.stringify(config,null,2),{flag:'wx'});
  try{
   const result=spawnSync('npx',['--no-install','wrangler','deploy','--config',file],{stdio:'inherit',env:process.env});

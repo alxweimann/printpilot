@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env
+.env.*
+*.xlsx
+*.xls
+*.csv
+*.tsv
+*.txt
+QR-Codes/
+
+dist-protected/
+*.tsbuildinfo
+playwright-report/
+test-results/

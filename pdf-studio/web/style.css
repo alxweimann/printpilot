@@ -81,3 +81,10 @@ details{margin:0 0 16px}summary{cursor:pointer;color:var(--accent);font-size:13p
 #edgeResults details{line-height:1.55;font-size:13px;overflow-wrap:anywhere}
 #edgeResults summary{cursor:pointer}
 #edgeResults p{margin:5px 0}
+
+#pcFields,#pcProfiles,#pcSpot{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:10px 0;border:none;min-width:0;font-size:13px}
+#pcFields [hidden]{display:none}
+#pcFields select,#pcFields input:not([type=checkbox]),#pcImage{display:block;width:100%;margin-top:5px}
+#pcFields strong{padding-top:10px;border-top:1px solid var(--line)}
+#pcReport,#pcStatus{white-space:pre-line;overflow-wrap:anywhere;line-height:1.55;max-height:240px;overflow:auto}
+#pcImage{cursor:zoom-in}

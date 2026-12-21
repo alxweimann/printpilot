@@ -14,7 +14,7 @@ def validate_step(step):
                                                'pages','first','last','count','size'}:
         raise ValueError('Unbekannte Aktionseinstellung')
     action=step.get('action')
-    if action not in (*EDGE_ACTIONS,'white','hair','replace','opacity','overprint','knockout','black_text'):
+    if action not in (*EDGE_ACTIONS,'neutral','mono','limit','white','hair','replace','opacity','overprint','knockout','black_text'):
         raise ValueError('Unbekannte Aktion')
     if (step.get('kind','all') not in ('all','text','vector') or
         step.get('side','all') not in ('all','fill','stroke') or
@@ -45,6 +45,8 @@ def validate_step(step):
             if not number(target,.01,30):raise ValueError('Sicherheitsabstand 0,01 bis 30 mm')
         elif not isinstance(target,list) or len(target)!=4 or not all(number(v,0,30) for v in target):
             raise ValueError('Vier Beschnittwerte 0 bis 30 mm erforderlich')
+    elif action=='limit':
+        if not number(target,100,400):raise ValueError('Grenze zwischen 100 und 400 %')
     elif action=='replace':
         if not isinstance(target,list) or len(target)!=4 or not all(number(v,0,100) for v in target):
             raise ValueError('Vier CMYK-Zielwerte von 0 bis 100 eingeben')
@@ -104,6 +106,9 @@ def matches(r,step,pages):
 def correction(r,step):
     action=step['action']
     color,v=r['color'],r['values']
+    if action in ('neutral','mono','limit'):
+        from press_color import correction as press_correction
+        return {} if r['default_spaces'] else press_correction(r,action,step.get('target'))
     if action=='hair' and r['width'] is not None and r['width']+1e-7<step['target']:
         return {'width':step['target']/r['scale']}
     if action=='white' and r['overprint'] and v=={'cmyk':[0]*4,'rgb':[1]*3,'gray':[1]}.get(color):

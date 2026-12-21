@@ -1,7 +1,8 @@
 """Offline, printable audit view. Treat filenames and PDF content as untrusted text."""
 from html import escape
 
-NAMES={'stretch':'Randstreifen strecken','mirror':'Rand spiegeln','background':'Hintergrund verlängern',
+NAMES={'neutral':'Neutralfarben und Schwarz auf K','mono':'Text und Vektor auf K reduzieren',
+       'limit':'CMY bei konstantem K reduzieren','stretch':'Randstreifen strecken','mirror':'Rand spiegeln','background':'Hintergrund verlängern',
        'marks':'Schnittmarken entfernen','safety':'Sicherheitsabstand und Randmotiv prüfen','hair':'Haarlinien verstärken','white':'Weiß aussparen','replace':'Farbe ersetzen',
        'opacity':'Deckkraft setzen','black_text':'Vierfarbigen Text mit 100 % K auf reines Schwarz setzen',
        'overprint':'Überdrucken','knockout':'Aussparen'}

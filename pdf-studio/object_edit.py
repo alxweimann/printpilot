@@ -40,6 +40,7 @@ def scan(page, number, path=(), inherited=None, budget=None):
         return [], {}
     spaces = mapping(res(page), '/ColorSpace')
     states = mapping(res(page), '/ExtGState')
+    defaults=any(k in spaces for k in ('/DefaultCMYK','/DefaultGray','/DefaultRGB'))
     state = inherited.copy() if inherited else dict(ca=1,CA=1,fill=('gray',[0]), stroke=('gray',[0]), op=False, OP=False,
                  matrix=(1,0,0,1), width=1, tr=0)
     stack, rows, skips = [], [], {}
@@ -146,7 +147,7 @@ def scan(page, number, path=(), inherited=None, budget=None):
                     else:
                         skip('Linienbreite bei Verzerrung')
                 address = '.'.join(map(str,(number,*path,idx,side)))
-                rows.append(dict(id=address, page=number, index=idx, path=list(path),
+                rows.append(dict(id=address, page=number, index=idx, path=list(path),default_spaces=defaults,
                                  alpha=state['CA' if side=='stroke' else 'ca'],
                                  begin=begin, side=side, text=text, color=kind, values=values,
                                  overprint=state['OP' if side=='stroke' else 'op'],
@@ -165,9 +166,12 @@ def valid(v, limit):
     return type(v) in (float,int) and 0<=v<=limit
 
 
-def plan(source, options, policy='preserve'):
+def plan(source, options, policy='preserve',store=None):
     reader = PdfReader(source, strict=True)
-    if set(options)=={'rule'}:
+    if set(options)=={'press','page'}:
+        if type(options['page'])!=int or not 1<=options['page']<=len(reader.pages):
+            raise ValueError('Ungültige Seite')
+    elif set(options)=={'rule'}:
         from action_rules import validate_step
         validate_step(options['rule'])
     elif set(options)-{'action','id','scope','target','minimum','page'}:
@@ -187,6 +191,12 @@ def plan(source, options, policy='preserve'):
             raise ValueError('Zu viele Objekte')
     result = dict(layers=layers(reader),source_sha256=digest(source), objects=rows, skipped=skipped,
                   options=options, actions=[], mode='objects')
+    if 'press' in options:
+        from press_color import prepare
+        ensure_supported(reader,allow_layers=True)
+        result['metadata_changes']=metadata_actions(reader,policy)
+        prepare(reader,result,store)
+        return result
     if 'rule' in options:
         from action_rules import matches, correction
         from inspection import inspect_page
@@ -272,6 +282,29 @@ def rewrite(writer, page, rows, edits, depth=0):
     stream = page.get_contents()
     resources = copy_dict(res(page))
     states = copy_dict(mapping(resources,'/ExtGState'))
+    # A fully renamed direct Separation may replace its old resource. Keep
+    # both definitions if forms, patterns or unselected objects could share it.
+    if depth==0 and any(e.get('whole') for e in edits.values()):
+        xobjects=mapping(resources,'/XObject')
+        simple=(not any(k in resources for k in ('/Pattern','/Shading','/ExtGState'))
+                and all(x.get_object().get('/Subtype')=='/Image' and
+                        x.get_object().get('/ColorSpace') in ('/DeviceRGB','/DeviceGray','/DeviceCMYK')
+                        for x in xobjects.values())
+                and not any(op==b'INLINE IMAGE' for _,op in stream.operations)
+                and all(font.get_object().get('/Subtype')!='/Type3'
+                        for font in mapping(resources,'/Font').values()))
+        if simple:
+            spaces=copy_dict(mapping(resources,'/ColorSpace'))
+            for r in rows:
+                if r['id'] not in edits:
+                    continue
+                key=N(r['space'])
+                updated=Arr(spaces[key])
+                updated[1]=N('/'+edits[r['id']]['rename'])
+                spaces[key]=updated
+            resources[N('/ColorSpace')]=spaces
+            page[N('/Resources')]=resources
+            return
     groups = {}
     for r in rows:
         if r['id'] in edits:
@@ -303,6 +336,8 @@ def rewrite(writer, page, rows, edits, depth=0):
             stream.operations[i] = ([name],b'Do')
         resources[N('/XObject')] = objects
     before, after = {}, {}
+    renamed={}
+    spaces=copy_dict(mapping(resources,'/ColorSpace'))
     for idx, group in groups.items():
         mark = group[0][0]
         prefix, suffix = [([],b'q')], [([],b'Q')]
@@ -317,6 +352,18 @@ def rewrite(writer, page, rows, edits, depth=0):
                 key = N('/CA' if stroke else '/ca')
                 flags[key] = pdf_number(change['alpha'])
                 restore[key] = pdf_number(r['alpha'])
+            if 'rename' in change:
+                key=N(r['space'])
+                if key not in renamed:
+                    new_space=Arr(spaces[key])
+                    new_space[1]=N('/'+change['rename'])
+                    name=N('/PPInk'+str(idx))
+                    while name in spaces:
+                        name=N(name+'x')
+                    spaces[name]=new_space
+                    resources[N('/ColorSpace')]=spaces
+                    renamed[key]=name
+                change=dict(spot=change['rename'],resource=renamed[key],tint=change['tint'])
             if 'cmyk' in change or 'spot' in change or 'pick' in change:
                 if 'pick' in change:
                     prefix.append(([FloatObject(c/255) for c in change['pick']],b'RG' if stroke else b'rg'))
@@ -370,9 +417,9 @@ def text_bytes(page):
             if isinstance(v,(ByteStringObject,TextStringObject))]
 
 
-def apply(source, approved_plan, output, audit):
+def apply(source, approved_plan, output, audit,store=None):
     changes = approved_plan['metadata_changes']
-    if plan(source,approved_plan['options'],changes['policy'])!=approved_plan:
+    if plan(source,approved_plan['options'],changes['policy'],store)!=approved_plan:
         raise ValueError('Plan changed')
     edits = {a['id']:a for a in approved_plan['actions']}
     if not edits or output.exists() or audit.exists() or output==audit:

@@ -128,7 +128,12 @@ def nominal_tac(values):
 
 
 def convert(source,destination,values,*,intent='relative',black_point_compensation=True,preserve_black=True,tac_limit=None):
-    """16-bit single swatch conversion; optional explicit pure-K exception.
+    return convert_many(source,destination,[values],intent=intent,black_point_compensation=black_point_compensation,
+                        preserve_black=preserve_black,tac_limit=tac_limit)[0]
+
+
+def convert_many(source,destination,swatches,*,intent='relative',black_point_compensation=True,preserve_black=True,tac_limit=None):
+    """16-bit swatch conversion with a shared transform; optional explicit pure-K exception.
     No arbitrary ink scaling: a limit is a warning, not a gamut-safe correction.
     """
     if intent not in INTENTS or type(black_point_compensation) is not bool or type(preserve_black) is not bool: raise ColorError('invalid conversion settings')
@@ -138,7 +143,9 @@ def convert(source,destination,values,*,intent='relative',black_point_compensati
         space=sh['color_space'];channels=CHANNELS.get(space)
         if channels is None or sh['device_class'] not in ('scnr','mntr','prtr','spac') or sh['pcs'] not in ('XYZ ','Lab '): raise ColorError('unsupported source profile class or color space')
         if dh['color_space']!='CMYK' or dh['device_class']!='prtr' or dh['pcs'] not in ('XYZ ','Lab '): raise ColorError('target must be CMYK printer/output ICC profile')
-        values=values_percent(values,channels);rendering_intent=INTENTS[intent]
+        if not isinstance(swatches,(list,tuple)) or len(swatches)>10000:raise ColorError('invalid swatch batch')
+        samples=[values_percent(v,channels) for v in swatches]
+        rendering_intent=INTENTS[intent]
         if not lib.cmsIsIntentSupported(src,rendering_intent,0) or not lib.cmsIsIntentSupported(dst,rendering_intent,1): raise ColorError('requested rendering intent is not supported by the ICC profiles')
         src_format=lib.cmsFormatterForColorspaceOfProfile(src,2,0);dst_format=lib.cmsFormatterForColorspaceOfProfile(dst,2,0)
         if not src_format or not dst_format: raise ColorError('unsupported ICC pixel formatter')
@@ -146,16 +153,20 @@ def convert(source,destination,values,*,intent='relative',black_point_compensati
         # if a pure-black exception below deliberately bypasses its result.
         transform=lib.cmsCreateTransform(src,src_format,dst,dst_format,rendering_intent,BPC if black_point_compensation else 0)
         if not transform: raise ColorError('LittleCMS could not construct transform')
+        results=[]
         try:
-            inp=(C.c_uint16*channels)(*(round(v*65535/100) for v in values));out=(C.c_uint16*4)()
-            lib.cmsDoTransform(transform,inp,out,1)
-            converted=[v*100/65535 for v in out]
+            for values in samples:
+                inp=(C.c_uint16*channels)(*(round(v*65535/100) for v in values))
+                out=(C.c_uint16*4)()
+                lib.cmsDoTransform(transform,inp,out,1)
+                converted=[v*100/65535 for v in out]
+                mode='icc'
+                if preserve_black and space=='CMYK' and values[:3]==[0,0,0]: converted=[0,0,0,values[3]];mode='preserve_pure_k'
+                elif preserve_black and space=='RGB ' and values==[0,0,0]: converted=[0,0,0,100];mode='rgb_black_to_pure_k'
+                tac=nominal_tac(converted)
+                results.append({'source_sha256':sh['sha256'],'destination_sha256':dh['sha256'],'source_space':space.strip(),'input_percent':values,'output_cmyk_percent':[round(v,5) for v in converted],'nominal_tac_percent':round(tac,5),'tac_limit':tac_limit,'exceeds_tac_limit':None if tac_limit is None else tac>tac_limit,'conversion_mode':mode,'intent':intent,'black_point_compensation':black_point_compensation,'production_approved':False,'lcms_version_encoded':lib.cmsGetEncodedCMMversion()})
         finally: lib.cmsDeleteTransform(transform)
-        mode='icc'
-        if preserve_black and space=='CMYK' and values[:3]==[0,0,0]: converted=[0,0,0,values[3]];mode='preserve_pure_k'
-        elif preserve_black and space=='RGB ' and values==[0,0,0]: converted=[0,0,0,100];mode='rgb_black_to_pure_k'
-        tac=nominal_tac(converted)
-        return {'source_sha256':sh['sha256'],'destination_sha256':dh['sha256'],'source_space':space.strip(),'input_percent':values,'output_cmyk_percent':[round(v,5) for v in converted],'nominal_tac_percent':round(tac,5),'tac_limit':tac_limit,'exceeds_tac_limit':None if tac_limit is None else tac>tac_limit,'conversion_mode':mode,'intent':intent,'black_point_compensation':black_point_compensation,'production_approved':False,'lcms_version_encoded':lib.cmsGetEncodedCMMversion()}
+        return results
 
 
 def main():

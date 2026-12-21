@@ -345,6 +345,33 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(len(audit['steps'][0]['changes']),3)
             self.assertIn('03-Vorlage-Protokoll.json',z.namelist())
 
+    def test_press_approval(self):
+        from test_press_color import sample
+        with tempfile.TemporaryDirectory() as name:
+            path=Path(name)/'mixed.pdf'
+            sample(path)
+            data=path.read_bytes()
+        req=dict(mode='objects',source=hashlib.sha256(data).hexdigest(),
+                 options=dict(page=1,press=dict(kind='all',mode='mono')))
+        def post(stage):
+            return self.post('/api/pdf-color-'+stage+'?'+urlencode({'request':json.dumps(req)}),data)
+        self.assertEqual(self.request('GET','/press_color.mjs')[0],200)
+        status,body,_=post('plan')
+        self.assertEqual(status,200,body[:300])
+        req.update(token=json.loads(body)['token'],approve=True)
+        req['options']['press']['kind']='text'
+        self.assertEqual(post('apply')[0],422)
+        req['options']['press']['kind']='all'
+        if shutil.which('pdftoppm'):
+            status,body,_=post('preview')
+            self.assertEqual(status,200,body[:300])
+        status,body,_=post('apply')
+        self.assertEqual(status,200,body[:300])
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            report=json.loads(z.read('color-report.json'))
+            self.assertEqual(len(report['plan']['actions']),4)
+            self.assertEqual(report['output_sha256'],hashlib.sha256(z.read('corrected.pdf')).hexdigest())
+
     def test_object_api(self):
         from pypdf.generic import DecodedStreamObject
         writer=PdfWriter()

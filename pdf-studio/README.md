@@ -1119,3 +1119,38 @@ Randprüfung, Spiegeln, Strecken, Hintergrundverlängerung und Schnittmarken
 als eigene Schritte mit Seitenfiltern bereit. Die Randprüfung verwendet die
 Beschnittvorgabe des Profils. Sie kann vor und nach einer Korrektur stehen.
 Die erzeugten Druckdaten benötigen weiterhin eine fachliche Freigabe.
+
+## 7.5 · Druckfarben und Softproof
+
+Unter **Farbmanagement → Druckfarben & Softproof** den Objektbereich und
+die Korrektur für das gesamte Dokument auswählen. Der Plan enthält die
+Original- und Zielwerte der erkannten Flächen und Konturen. Vor der Bestätigung
+kann die aktuelle Seite als temporäre Korrekturvorschau gerendert werden.
+Der ZIP-Export enthält eine neue PDF und das JSON-Protokoll.
+
+- Neutralgrau und Tiefschwarz setzt Gerätegrau, gleichkanaliges RGB sowie
+  gleiche CMY-Anteile bei 100 % K auf reines K. Bereits reines K bleibt erhalten.
+- Auch farbige Objekte lassen sich ausdrücklich in K umwandeln. Diese
+  rechnerische Grauwertnäherung entfernt Prozessfarbe aus Text und Vektoren.
+  Bilder und Sonderfarben bleiben unverändert. Die Abrechnung einer Seite
+  wird vom RIP bestimmt. Separationsprüfung vor der Ausgabe empfohlen.
+- Für Grenzwerte von 100 bis 400 % werden CMY-Anteile eines einzelnen
+  DeviceCMYK-Objekts proportional reduziert. K bleibt konstant. Überlagerungen,
+  Bildpixel und Rasterwerte von Sonderfarben sind nicht Teil dieser Korrektur.
+  Farbabweichungen sind möglich. Diese drei Verfahren gibt es auch in Aktionslisten.
+- ICC-Umrechnung nutzt ein ausdrücklich gewähltes Quellprofil für den passenden
+  Gerätefarbraum RGB, Grau oder CMYK. Die Umrechnung nach DeviceCMYK erfolgt
+  mit LittleCMS. Überschriebene PDF-Standardfarbräume werden ausgelassen.
+  Ein abweichender vorhandener Output Intent blockiert die Konvertierung.
+  Es wird kein neuer Output Intent eingebettet. Für unterstützte RGB-Bilder
+  weiterhin den eigenen Modus unter ICC-Profile & Farbkonvertierung verwenden.
+- Eigene Kombinationen aus Profilen, Intent, Tiefenkompensierung und
+  Schwarzausnahme lassen sich lokal benennen und speichern. Die ICC-Dateien
+  müssen im lokalen Profilarchiv vorhanden sein. Keine Maschinenprofile enthalten.
+- Umbenennen betrifft unterstützte Separation-Objekte mit unverändertem
+  Tonwert und unveränderter Alternativfarbe. Bei eingeschränkter Auswahl oder
+  komplexen Ressourcen kann die bisherige Platte bestehen bleiben.
+- Der Softproof bezieht sich auf die Originalseite. Ghostscript rendert
+  ins CMYK-Zielprofil. Die sRGB-Anzeige wird mit LittleCMS relativ oder
+  bei Papierweißsimulation absolut farbmetrisch berechnet. Die Darstellung
+  ist profil- und monitorabhängig. Keine verbindliche Druckfreigabe.

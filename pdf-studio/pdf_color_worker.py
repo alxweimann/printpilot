@@ -17,6 +17,13 @@ def main():
             raise ValueError('invalid color request')
         if req['stage'] in ('copy','preview') and req['mode']!='objects':
             raise ValueError('Object request required')
+        store=ProfileStore(args.root)
+        if req['mode']=='proof' and req['stage']=='plan':
+            from press_color import proof
+            if set(req)!=required|{'page','dst_icc','paper'} or object_edit.digest(args.input)!=req['source']:
+                raise ValueError('Invalid proof request')
+            print(json.dumps(proof(Path(args.input),req['page'],store.get(req['dst_icc']),req['paper'])))
+            return
         if req['mode']=='pick' and req['stage']=='plan':
             if set(req)!=required|{'page','x','y'} or object_edit.digest(args.input)!=req['source']:
                 raise ValueError('Invalid selection request')
@@ -32,7 +39,7 @@ def main():
         if req['mode']=='objects':
             if set(req)-required-{'options','metadata_policy','approve','token'}:
                 raise ValueError('Invalid object request')
-            plan=object_edit.plan(Path(args.input),req['options'],req.get('metadata_policy','preserve'))
+            plan=object_edit.plan(Path(args.input),req['options'],req.get('metadata_policy','preserve'),store)
         else:
             if set(req)-required-optional:raise ValueError('invalid color request')
             store=ProfileStore(args.root);src=store.get(req['src_icc']) if req.get('src_icc') else None;dst=store.get(req['dst_icc']) if req.get('dst_icc') else None
@@ -42,7 +49,7 @@ def main():
         if req['stage']=='plan':print(json.dumps({'plan':plan,'token':check}));return
         if (req['stage']!='preview' and req.get('approve') is not True) or req.get('token')!=check:raise ValueError('approval or plan token missing/invalid')
         directory=Path(args.directory);output=directory/'corrected.pdf';audit=directory/'color-report.json'
-        if req["mode"]=="objects":object_edit.apply(Path(args.input),plan,output,audit)
+        if req["mode"]=="objects":object_edit.apply(Path(args.input),plan,output,audit,store)
         else:apply(args.input,plan,output,audit,src,dst,approved=True)
         if req['stage']=='preview':
             from service import render_page

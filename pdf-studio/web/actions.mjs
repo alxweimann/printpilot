@@ -2,7 +2,7 @@ import {currentPDF} from './app.js';
 
 const $=key=>document.getElementById('act'+key);
 const edges=['mirror','stretch','background','marks','safety'];
-const actions={mirror:'Beschnitt spiegeln',stretch:'Beschnitt strecken',background:'Hintergrund verlängern',marks:'Schnittmarken entfernen',safety:'Sicherheitsabstand und Randmotiv prüfen',white:'Weiß aussparen',hair:'Haarlinien verstärken',black_text:'CMYK-Text mit 100 % K auf reines Schwarz setzen',replace:'Farbe durch CMYK ersetzen',opacity:'Deckkraft setzen',overprint:'Überdrucken',knockout:'Aussparen'};
+const actions={neutral:'Neutrales RGB, Grau und Tiefschwarz → K',mono:'Auch bunte Texte und Vektoren → K',limit:'Farbauftrag begrenzen · CMY reduzieren',mirror:'Beschnitt spiegeln',stretch:'Beschnitt strecken',background:'Hintergrund verlängern',marks:'Schnittmarken entfernen',safety:'Sicherheitsabstand und Randmotiv prüfen',white:'Weiß aussparen',hair:'Haarlinien verstärken',black_text:'CMYK-Text mit 100 % K auf reines Schwarz setzen',replace:'Farbe durch CMYK ersetzen',opacity:'Deckkraft setzen',overprint:'Überdrucken',knockout:'Aussparen'};
 const colors={all:'Alle Farben',gray:'Grau',rgb:'RGB',cmyk:'CMYK',spot:'Sonderfarbe'};
 const kinds={all:'Text und Vektor',text:'Text',vector:'Vektor'};
 const sides={all:'Fläche und Kontur',fill:'Fläche',stroke:'Kontur'};
@@ -131,6 +131,7 @@ function render(){
           if(v==='safety') s.target=3;
           else if(v!=='marks') s.target=[3,3,3,3];
         }
+        if(v==='limit') s.target=300;
         if(v==='hair') s.target=.25;
         if(v==='opacity') s.target=100;
         if(v==='replace') s.target=[0,0,0,100];
@@ -146,6 +147,11 @@ function render(){
   if(s.action==='replace'){
     field('target','Ziel CMYK in %',null,'0 / 0 / 0 / 100',true);
     panel.append(node('small','Ohne Farbfilter werden alle unterstützten Farben ersetzt. Sonderfarbtöne werden linear skaliert.'));
+  }
+  if(s.action==='mono') panel.append(node('small','Entfernt Farbe auch aus bunten Texten und Vektoren. Bilder und Sonderfarben bleiben erhalten.'));
+  if(s.action==='limit'){
+    field('target','Maximaler CMYK-Objektwert in %');
+    panel.append(node('small','CMY wird proportional gekürzt. K bleibt gleich. Farbabweichungen möglich.'));
   }
   if(s.action==='hair') field('target','Mindestbreite in pt');
   if(s.action==='opacity') field('target','Deckkraft in %');

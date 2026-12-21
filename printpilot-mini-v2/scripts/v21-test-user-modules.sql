@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS test_user_module_grants (
  personnel INTEGER NOT NULL DEFAULT 0 CHECK(personnel IN (0,1)),
  adressmanager INTEGER NOT NULL DEFAULT 0 CHECK(adressmanager IN (0,1)),
  toolsammlung INTEGER NOT NULL DEFAULT 0 CHECK(toolsammlung IN (0,1)),
+ pdfstudio INTEGER NOT NULL DEFAULT 0 CHECK(pdfstudio IN (0,1)),
  revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>=1),
  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  updated_by TEXT NOT NULL,

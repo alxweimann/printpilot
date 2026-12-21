@@ -18,7 +18,7 @@ function setup(){
  for(const [role,id] of [['admin','owner'],['admin','admin'],['user','user'],['display','display']])sql.prepare('INSERT INTO users(email,role,initials) VALUES(?,?,?)').run(id+'@example.test',role,id.slice(0,2).toUpperCase()+id.slice(-1).toUpperCase());
  sql.exec("INSERT INTO test_superadmins(email) VALUES('owner@example.test')");
  const db={prepare(source){let args=[];const stmt=sql.prepare(source);return {bind(...values){args=values;return this},async first(){return stmt.get(...args)||null},async all(){return {results:stmt.all(...args)}},async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}}}},async batch(stmts){sql.exec('BEGIN');try{const results=[];for(const stmt of stmts)results.push(await stmt.run());sql.exec('COMMIT');return results}catch(e){sql.exec('ROLLBACK');throw e}}};
- const call=(path='/',method='GET',data,role='owner',opts={})=>worker.fetch(new Request('https://'+(opts.host??TEST_HOST)+path,{method,headers:{'CF-Access-Authenticated-User-Email':'owner@example.test',...(method==='GET'?{}:{'content-type':opts.binary?'application/octet-stream':'application/json',...(opts.noHeader?{}:{'X-Requested-With':'PrintPilotMini'})})},body:data===undefined?undefined:opts.binary?data:JSON.stringify(data)}),{DB:db,PRINTPILOT_TEST_ENV:opts.marker??TEST_MARKER,...(opts.assets?{ADRESSMANAGER_ASSETS:opts.assets}:{})},role?{access:{getIdentity:async()=>({email:role+'@example.test'})}}:{});
+ const call=(path='/',method='GET',data,role='owner',opts={})=>worker.fetch(new Request('https://'+(opts.host??TEST_HOST)+path,{method,headers:{'CF-Access-Authenticated-User-Email':'owner@example.test',...(method==='GET'?{}:{'content-type':opts.binary?'application/octet-stream':'application/json',...(opts.noHeader?{}:{'X-Requested-With':'PrintPilotMini'})})},body:data===undefined?undefined:opts.binary?data:JSON.stringify(data)}),{DB:db,PDF_STUDIO_ASSETS:opts.pdfAssets,PRINTPILOT_TEST_ENV:opts.marker??TEST_MARKER,...(opts.assets?{ADRESSMANAGER_ASSETS:opts.assets}:{})},role?{access:{getIdentity:async()=>({email:role+'@example.test'})}}:{});
  return {sql,call};
 }
 async function config(s){const r=await s.call(api);assert.equal(r.status,200);return r.json();}
@@ -49,8 +49,8 @@ test('only explicit superadmin can view and update module administration, never 
 });
 test('disabling modules blocks UI, API reads and writes; reenable restores untouched data',async()=>{
  const s=setup();try{
- const c=await config(s);assert.deepEqual(c.modules,{production:true,comments:true,materials:true,purchases:true,messenger:false,periodicals:false,personnel:false,adressmanager:false,toolsammlung:false});
- assert.equal((await update(s,{production:false,comments:false,materials:false,purchases:false})).status,200);
+ const c=await config(s);assert.deepEqual(c.modules,{production:true,comments:true,materials:true,purchases:true,messenger:false,periodicals:false,personnel:false,adressmanager:false,toolsammlung:false,pdfstudio:true});
+ assert.equal((await update(s,{production:false,comments:false,materials:false,purchases:false,pdfstudio:false})).status,200);
  for(const path of ['/preview-21','/classic','/materials','/purchases','/api/v2/jobs','/api/v2/jobs/TEST-001/comments','/api/v2/machines','/api/v2/finishing','/api/v2/materials','/api/v2/purchases','/api/v2/audit']){
   for(const role of ['owner','user','display'])assert.equal((await s.call(path,'GET',undefined,role)).status,403,path);
  }
@@ -106,7 +106,7 @@ test('individual grants default to none, owner inherits global modules and users
   assert.equal((await s.call('/settings/users')).status,200);
   assert.match(await (await s.call('/settings/users')).text(),/Benutzerrechte/);
   assert.equal((await grant(s,'owner',{production:false,comments:false})).status,403);
-  assert.equal((await s.call(usersApi,'PUT',{email:'unknown@example.test',revision:0,modules:{production:true,comments:false,materials:false,purchases:false,messenger:false,periodicals:false,personnel:false,adressmanager:false,toolsammlung:false}})).status,404);
+  assert.equal((await s.call(usersApi,'PUT',{email:'unknown@example.test',revision:0,modules:{production:true,comments:false,materials:false,purchases:false,messenger:false,periodicals:false,personnel:false,adressmanager:false,toolsammlung:false,pdfstudio:false}})).status,404);
   assert.equal((await s.call('/api/v2/jobs','GET',undefined,'owner')).status,200);
  }finally{s.sql.close()}
 });
@@ -567,5 +567,40 @@ test('Original JSX installation and bytes round-trip (private local fixture only
   assert.equal((await s.call('/toolsammlung/download/qr','GET',undefined,'user')).status,503);
   assert.equal((await update(s,{toolsammlung:false})).status,200);
   assert.equal((await s.call('/toolsammlung/download/blank','GET',undefined,'user')).status,403);
+ }finally{s.sql.close()}
+});
+
+import {buildPdfStudioAssets} from '../scripts/pdf-studio-assets.mjs';
+test('protected PDF Studio UI, isolated local backend, explicit grants and revocation',async()=>{
+ const s=setup();
+ try{
+  const pdfAssets=await buildPdfStudioAssets(),url='/pdf-studio/',access='/api/v2/pdf-studio/access';
+  const get=(path,role='owner')=>s.call(path,'GET',undefined,role,{pdfAssets});
+  for(const path of [url,url+'app.js',access]){
+   for(const role of [null,'display','user','admin'])assert.equal((await get(path,role)).status,403);
+  }
+  assert.ok((await (await get('/')).text()).includes('href="/pdf-studio/"'));
+  const page=await get(url);
+  assert.match(page.headers.get('content-security-policy'),/127\.0\.0\.1:8766/);
+  assert.match(await page.text(),/ppPair/);
+  for(const path of Object.keys(pdfAssets)){
+   assert.equal((await get(path)).status,200,path);
+   if(path.endsWith('js')&&!path.endsWith('connection.mjs'))assert.match(pdfAssets[path],/studioFetch as fetch/);
+  }
+  assert.equal((await get(url+'service.py')).status,404);
+  assert.equal((await s.call(url+'api/inspect','POST',{})).status,405);
+  assert.equal((await grant(s,'display',{pdfstudio:true})).status,422);
+  assert.equal((await grant(s,'user',{pdfstudio:true,production:false,comments:false})).status,200);
+  assert.ok((await (await get('/','user')).text()).includes('/pdf-studio/'));
+  const key=async role=>(await (await get(access,role)).json()).workspace;
+  assert.match(await key('user'),/^[a-f0-9]{64}$/);
+  assert.notEqual(await key('user'),await key('owner'));
+  assert.equal((await grant(s,'user',{pdfstudio:false})).status,200);
+  assert.equal((await get(access,'user')).status,403);
+  assert.equal((await grant(s,'user',{pdfstudio:true})).status,200);
+  assert.equal((await changeAccount(s,'user',{role:'display'})).status,200);
+  assert.equal((await get(url,'user')).status,403);
+  assert.equal((await update(s,{pdfstudio:false})).status,200);
+  assert.equal((await get(access)).status,403);
  }finally{s.sql.close()}
 });

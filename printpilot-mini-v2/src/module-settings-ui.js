@@ -9,14 +9,15 @@ export const modules=[
  {id:'periodicals',name:'Periodika',detail:'Wiederkehrende Ausgaben und feste Termine in der Timeline',color:'#b8dacf',symbol:'↻',path:'/periodicals'},
  {id:'personnel',name:'Personalverwaltung',detail:'Urlaubskonten, Anträge und Abwesenheiten in der Timeline',color:'#b7d9a8',symbol:'♙',path:'/personnel'},
  {id:'adressmanager',name:'AdressManager',detail:'Lokaler Excel-/CSV-Import, Sortierung, GiroCodes und InDesign-Ausgabe',color:'#a9c5e0',symbol:'▧',path:'/adressmanager/'},
- {id:'toolsammlung',name:'Toolsammlung',detail:'InDesign-Skripte, Druckvorstufe und geschützte Downloads',color:'#dac5f1',symbol:'↧',path:'/toolsammlung/'}
+ {id:'toolsammlung',name:'Toolsammlung',detail:'InDesign-Skripte, Druckvorstufe und geschützte Downloads',color:'#dac5f1',symbol:'↧',path:'/toolsammlung/'},
+ {id:'pdfstudio',name:'PDF Studio',detail:'Druckdaten prüfen, korrigieren und ausschießen · Verarbeitung am Arbeitsplatz',color:'#b8dacf',symbol:'▤',path:'/pdf-studio/'}
 ];
 const html=(title,body,script='')=>`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · PrintPilot</title><style>${style}</style></head><body><main>${body}</main>${script?'<script>'+script+'</script>':''}</body></html>`;
 const tabs=page=>`<nav class="tabs" aria-label="Administration"><a href="/settings"${page==='global'?' aria-current="page"':''}>Globale Module</a><a href="/settings/users"${page==='users'?' aria-current="page"':''}>Benutzerrechte</a><a href="/settings/accounts"${page==='accounts'?' aria-current="page"':''}>Benutzerverwaltung</a><a href="/settings/messenger">Messenger-Geräte</a></nav>`;
 export function settingsHtml(){
  const rows=modules.map(m=>`<section class="module"><div class="symbol" style="background:${m.color}" aria-hidden="true">${m.symbol}</div><div><h2><label for="${m.id}">${m.name}</label></h2><p>${m.detail}</p></div><label class="control"><span id="label-${m.id}">–</span><input id="${m.id}" type="checkbox" role="switch" aria-label="${m.name}" disabled></label></section>`).join('');
  return html('Modulverwaltung',`<a href="/">‹ PrintPilot</a><header><div class="eyebrow">SUPERADMIN · 2.1 TEST</div><h1>Modulverwaltung</h1><p>Lege fest, welche Module in PrintPilot verfügbar sind.</p></header>${tabs('global')}<div class="panel">${rows}</div><div class="notice">Deaktivierte Module sind für alle Benutzer gesperrt. Vorhandene Daten bleiben erhalten. Die Modulverwaltung bleibt immer erreichbar.</div><div class="footer"><div id="count" aria-live="polite">Einstellungen werden geladen …</div><div class="actions"><button id="reset" class="secondary" disabled>Verwerfen</button><button id="save" disabled>Speichern</button></div></div><div id="status" role="status" aria-live="polite"></div>`,String.raw`
-const ids=['production','comments','materials','purchases','messenger','periodicals','personnel','adressmanager','toolsammlung'],byId=id=>document.getElementById(id);
+const ids=['production','comments','materials','purchases','messenger','periodicals','personnel','adressmanager','toolsammlung','pdfstudio'],byId=id=>document.getElementById(id);
 let saved=null,revision=null,busy=false;
 const current=()=>Object.fromEntries(ids.map(id=>[id,byId(id).checked]));
 function paint(){
@@ -48,7 +49,7 @@ load();
 export function usersSettingsHtml(){
  const rows=modules.map(m=>`<section class="module"><div class="symbol" style="background:${m.color}" aria-hidden="true">${m.symbol}</div><div><h2><label for="${m.id}">${m.name}</label></h2><p>${m.detail}</p><small class="global-state" id="global-${m.id}"></small></div><label class="control"><span class="access-state" id="label-${m.id}">–</span><input id="${m.id}" type="checkbox" role="switch" aria-label="${m.name}" disabled></label></section>`).join('');
  return html('Benutzerrechte',`<a href="/">‹ PrintPilot</a><header><div class="eyebrow">SUPERADMIN · 2.1 TEST</div><h1>Benutzerrechte</h1><p>Weise jedem Konto individuell die benötigten Module zu.</p></header>${tabs('users')}<label for="userSelect"><strong>Benutzer</strong></label><select class="user-select" id="userSelect" disabled><option>Benutzer werden geladen …</option></select><div class="user-info"><span id="role" class="role-tag">–</span><span id="who"></span></div><div id="accountNotice" class="notice" hidden></div><div class="panel">${rows}</div><div class="footer"><div id="count" aria-live="polite">Einstellungen werden geladen …</div><div class="actions"><button id="reset" class="secondary" disabled>Verwerfen</button><button id="save" disabled>Speichern</button></div></div><div id="status" role="status" aria-live="polite"></div><div class="notice">Globale Sperren haben Vorrang. Individuelle Freigaben bleiben erhalten, wenn ein Modul vorübergehend global abgeschaltet wird. ADMIN, USER und DISPLAY behalten ihre jeweiligen Funktionsrechte.</div>`,String.raw`
-const ids=['production','comments','materials','purchases','messenger','periodicals','personnel','adressmanager','toolsammlung'],byId=id=>document.getElementById(id);
+const ids=['production','comments','materials','purchases','messenger','periodicals','personnel','adressmanager','toolsammlung','pdfstudio'],byId=id=>document.getElementById(id);
 let data=null,currentUser=null,busy=false;
 const current=()=>Object.fromEntries(ids.map(id=>[id,byId(id).checked]));
 const editable=()=>!!currentUser&&currentUser.active&&!currentUser.superadmin;
@@ -57,14 +58,14 @@ function status(message,error=false){byId('status').textContent=message;byId('st
 function paint(){
  const state=current(),glob=data?.global||{},edit=editable();
  ids.forEach(id=>{
-  const roleBlocked=['messenger','adressmanager','toolsammlung'].includes(id)&&currentUser?.role==='DISPLAY';
+  const roleBlocked=['messenger','adressmanager','toolsammlung','pdfstudio'].includes(id)&&currentUser?.role==='DISPLAY';
   const allowed=!!state[id]&&!!glob[id]&&!!currentUser?.active&&!roleBlocked;
   byId(id).disabled=busy||!edit||roleBlocked;
   byId('label-'+id).textContent=allowed?'Zugriff erlaubt':state[id]?'Gesperrt':'Nicht zugewiesen';
   byId('global-'+id).textContent=glob[id]?'Global aktiv':'Global ausgeschaltet';
   if(roleBlocked)byId('global-'+id).textContent+=' · nur Mitarbeiter';
  });
- byId('count').textContent=currentUser?ids.filter(id=>state[id]&&glob[id]&&currentUser.active&&!(['messenger','adressmanager','toolsammlung'].includes(id)&&currentUser.role==='DISPLAY')).length+' von '+ids.length+' Modulen nutzbar':'Keine Benutzer geladen';
+ byId('count').textContent=currentUser?ids.filter(id=>state[id]&&glob[id]&&currentUser.active&&!(['messenger','adressmanager','toolsammlung','pdfstudio'].includes(id)&&currentUser.role==='DISPLAY')).length+' von '+ids.length+' Modulen nutzbar':'Keine Benutzer geladen';
  byId('save').disabled=busy||!dirty();byId('reset').disabled=busy||!dirty();
  byId('userSelect').disabled=busy||!data?.users?.length;
 }
@@ -74,7 +75,7 @@ function choose(email){
  const note=byId('accountNotice');note.hidden=!!currentUser&&editable()&&data.users.length>1;
  note.textContent=currentUser?.superadmin?'SUPERADMIN hat automatisch Zugriff auf alle global aktiven Module. Weitere Konten erscheinen hier, sobald sie eingerichtet sind.':currentUser&&!currentUser.active?'Dieses Konto ist inaktiv. Rechte können erst nach Aktivierung bearbeitet werden.':!currentUser?'Keine Benutzer vorhanden.':'Weitere Konten erscheinen nach ihrer Einrichtung.';
  ids.forEach(id=>{byId(id).checked=!!currentUser?.modules[id];});
- if(currentUser?.role==='DISPLAY'){byId('messenger').checked=false;byId('adressmanager').checked=false;byId('toolsammlung').checked=false;}
+ if(currentUser?.role==='DISPLAY'){byId('messenger').checked=false;byId('adressmanager').checked=false;byId('toolsammlung').checked=false;byId('pdfstudio').checked=false;}
  paint();
 }
 function loadData(next,preferred){
@@ -116,7 +117,7 @@ load(new URLSearchParams(location.search).get('email'));
 `);
 }
 export function landingHtml(flags,owner,role){
- const links=modules.filter(m=>m.path&&flags[m.id]&&(!['messenger','personnel','adressmanager','toolsammlung'].includes(m.id)||role!=='display')).map(m=>`<a href="${m.path}">${m.name}</a>`).join('');
+ const links=modules.filter(m=>m.path&&flags[m.id]&&(!['messenger','personnel','adressmanager','toolsammlung','pdfstudio'].includes(m.id)||role!=='display')).map(m=>`<a href="${m.path}">${m.name}</a>`).join('');
  return html('Start',`<header><div class="eyebrow">PRINTPILOT · 2.1 TEST</div><h1>Deine Module</h1></header><div class="links">${links||'<p>Keine Module freigeschaltet.</p>'}${owner?'<a href="/settings">Modulverwaltung · SUPERADMIN</a>':''}</div>`);
 }
 export function accountsHtml(){

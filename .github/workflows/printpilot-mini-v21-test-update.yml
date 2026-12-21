@@ -31,7 +31,9 @@ jobs:
         with:
           node-version: '24'
       - name: Validate code and isolation guards
-        run: npm test
+        run: |
+          node --check src/pdf-connection-21.mjs
+          npm test
       - name: Install Wrangler
         run: npm install --no-save --no-package-lock wrangler@4
       - name: Deploy verified protected 2.1 worker with AdressManager and private Toolsammlung

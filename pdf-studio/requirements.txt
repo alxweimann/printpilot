@@ -1,0 +1,4 @@
+pypdf==6.21.4
+Pillow==13.0.0
+fonttools==4.61.1
+PyMuPDF==1.26.6

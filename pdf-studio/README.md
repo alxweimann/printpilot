@@ -846,3 +846,22 @@ müssen bei einem anderen PDF erneut geprüft werden. Der Export enthält
 `imposed.pdf`, `impose-report.json` und `manual-runlist.csv`.
 Aktuell ist der Editor auf eine zusammengehörige Druckform begrenzt;
 die Widerdruckpositionen sind gekoppelt, nicht frei unabhängig verschiebbar.
+
+## Phase 6.9 – Raster und Bearbeitungsverlauf
+
+Im individuellen Editor einen Nutzen auswählen und Spalten sowie Reihen angeben.
+Der Ausgangsnutzen zählt mit. Die Kopien wachsen im Schöndruck nach rechts
+und oben. Der Schritt umfasst das gedrehte Endformat, zweimal den Beschnitt
+und den jeweiligen Abstand X oder Y. Er wird auf 0,01 mm aufgerundet.
+Beide Seiten werden bei Duplex auf Platz und Abstand geprüft. Bei Konflikten
+bleibt das vorhandene Layout erhalten. Die vollständige PDF-Prüfung erfolgt
+bei der Bogenberechnung.
+
+Rückgängig und Wiederholen umfassen bis zu 50 Änderungen an Nutzen und Linien.
+Ein Raster oder ein Ziehvorgang zählt als ein Schritt. Globale Druckeinstellungen
+sind ausgenommen. Das Laden einer Vorlage beginnt einen neuen Verlauf.
+
+Für die Druckbogen-API überträgt der Editor vier Byte JSON-Länge (Big Endian),
+die UTF-8-Anfrage (maximal 128 KiB) und die PDF als zusammenhängenden POST-Body
+mit dem Medientyp application/x-printpilot-impose. Die bisherige Abfrageform
+bleibt für bestehende Clients verfügbar.

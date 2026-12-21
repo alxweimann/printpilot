@@ -37,3 +37,24 @@ test('portable template round trip and invalid template rejection',async()=>{
  el('manualRemove').click();el('manualLoad').files=[{size:blob.size,text:()=>blob.text()}];await el('manualLoad').onchange();assert.equal(editor.options().slots[0].xy_mm[0],42.25);
  template.slots[0].rotation=45;el('manualLoad').files=[{size:1000,text:async()=>JSON.stringify(template)}];await el('manualLoad').onchange();assert.equal(editor.options().slots[0].rotation,0);assert.match(el('manualTemplateStatus').textContent,/Ungültige/);
 });
+test('grid includes original and preserves rotated duplex assignment as one history step',()=>{
+ const {el,editor}=mock();editor.refresh(false);el('manualAdd').click();
+ el('manualBack').value='2';el('manualBack').onchange();el('manualRot').value='90';el('manualRot').onchange();
+ el('manualCols').value='3';el('manualRows').value='2';el('manualGrid').click();
+ const slots=editor.options().slots;assert.equal(slots.length,6);assert.deepEqual(slots[5].xy_mm,[144,96]);assert.equal(slots[5].back_page,2);
+ el('manualUndo').click();assert.equal(editor.options().slots.length,1);el('manualRedo').click();assert.deepEqual(editor.options().slots,slots);
+ el('manualGrid').click();assert.match(el('manualGridStatus').textContent,/kollidiert/);assert.equal(editor.options().slots.length,6);
+ el('manualUndo').click();el('manualGuideAdd').click();assert.equal(el('manualRedo').disabled,true);el('manualUndo').click();assert.equal(editor.options().guides.length,0);
+});
+test('grid rejects oversize and back register overflow without partial changes',()=>{
+ const {el,editor}=mock();editor.refresh(false);el('manualAdd').click();el('manualCols').value='2';el('manualRows').value='2';
+ el('imposeOffsetY').value='-2';el('manualGrid').click();assert.match(el('manualGridStatus').textContent,/Widerdruck/);
+ el('manualCols').value='3';el('manualGrid').click();assert.match(el('manualGridStatus').textContent,/Schöndruck/);
+ el('manualCols').value='200';el('manualGrid').click();assert.match(el('manualGridStatus').textContent,/250/);assert.equal(editor.options().slots.length,1);
+});
+test('drag with multiple pointer events is one undo step',()=>{
+ const {el,editor}=mock();editor.refresh(false);el('manualAdd').click();
+ const c=el('manualCanvas'),ev=x=>({clientX:x,clientY:400,pointerId:1,preventDefault(){}});
+ c.events.pointerdown(ev(100));c.events.pointermove(ev(130));c.events.pointermove(ev(150));c.events.pointerup();
+ assert.notEqual(editor.options().slots[0].xy_mm[0],8);el('manualUndo').click();assert.deepEqual(editor.options().slots[0].xy_mm,[8,8]);
+});

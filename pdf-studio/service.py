@@ -297,11 +297,23 @@ class Handler(BaseHTTPRequestHandler):
         finally:SLOTS.release()
 
     def do_pdf_transform(self,parsed):
-        if self.headers.get('Content-Type')!='application/pdf' or self.headers.get('Transfer-Encoding'):return self.error(415,'PDF erforderlich.')
+        impose=parsed.path.startswith('/api/impose-')
+        framed=impose and self.headers.get('Content-Type')=='application/x-printpilot-impose'
+        if (not framed and self.headers.get('Content-Type')!='application/pdf') or self.headers.get('Transfer-Encoding'):return self.error(415,'PDF erforderlich.')
         try:
-            size=int(self.headers.get('Content-Length','0'));params=parse_qs(parsed.query,max_num_fields=1,strict_parsing=True)
-            if set(params)!={'request'} or len(params['request'])!=1 or len(params['request'][0])>(12000 if parsed.path.startswith('/api/impose-') else 4096):raise ValueError()
-            request=json.loads(params['request'][0]);bleed=parsed.path.startswith('/api/bleed-');impose=parsed.path.startswith('/api/impose-');stage=parsed.path.rsplit('-',1)[-1]
+            size=int(self.headers.get('Content-Length','0'))
+            if framed:
+                # Four-byte big-endian JSON byte length, UTF-8 plan request, then PDF.
+                if parsed.query or not 4<size<=MAX_BYTES+131076:raise ValueError()
+                length=int.from_bytes(self.rfile.read(4),'big')
+                if not 0<length<=131072 or size<=length+4:raise ValueError()
+                request=json.loads(self.rfile.read(length).decode('utf-8'))
+                size-=length+4
+            else:
+                params=parse_qs(parsed.query,max_num_fields=1,strict_parsing=True)
+                if set(params)!={'request'} or len(params['request'])!=1 or len(params['request'][0])>(12000 if impose else 4096):raise ValueError()
+                request=json.loads(params['request'][0])
+            bleed=parsed.path.startswith('/api/bleed-');stage=parsed.path.rsplit('-',1)[-1]
             if not isinstance(request,dict) or 'stage' in request:raise ValueError()
             if stage in ('apply','preview') and not isinstance(request.get('token'),str):raise ValueError()
             if stage=='apply' and request.get('approve') is not True:raise ValueError()

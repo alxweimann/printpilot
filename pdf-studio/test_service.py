@@ -205,6 +205,22 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(len(PdfReader(io.BytesIO(z.read('imposed.pdf'))).pages),2)
             self.assertIn('manual-runlist.csv',z.namelist())
 
+    def test_large_manual_binary_request(self):
+        slots=[{'page':1,'xy_mm':[10+(i%25)*76,10+(i//25)*106],'grain':'any','rotation':0} for i in range(250)]
+        req={'source':hashlib.sha256(self.pdf).hexdigest(),'options':{'mode':'manual','sheet_mm':[1950,1100],'margins_mm':[5]*4,'bleed_mm':0,'gap_mm':[1,1],'duplex':False,'slots':slots}}
+        headers={'Content-Type':'application/x-printpilot-impose'}
+        def call(stage):
+            data=json.dumps(req).encode();self.assertGreater(len(data),12000)
+            return self.request('POST','/api/impose-'+stage,len(data).to_bytes(4,'big')+data+self.pdf,headers)
+        status,body,_=call('plan');self.assertEqual(status,200,body[:300]);draft=json.loads(body)
+        self.assertEqual(draft['plan']['count'],250);req['token']=draft['token'];req['approve']=True
+        status,body,_=call('apply');self.assertEqual(status,200,body[:300])
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            self.assertEqual(len(z.read('manual-runlist.csv').splitlines()),251)
+            self.assertEqual(len(PdfReader(io.BytesIO(z.read('imposed.pdf'))).pages),1)
+        for data in (b'bad',b'xxxxxx',bytes(8)):
+            self.assertEqual(self.request('POST','/api/impose-plan',data,headers)[0],400)
+
     def test_inspection(self):
         status, body, _ = self.post('/api/inspect?width=210&height=297')
         self.assertEqual(status, 200)

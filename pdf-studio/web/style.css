@@ -75,3 +75,9 @@ details{margin:0 0 16px}summary{cursor:pointer;color:var(--accent);font-size:13p
 #actReview article p{margin:6px 0}
 #actReview .actWarn{color:#ffd590}
 #actStatus{font-size:13px}
+
+#edgeOverlay{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#edgeOverlay div{position:absolute;outline:2px solid #ff8532;background:#ff923522}
+#edgeResults details{line-height:1.55;font-size:13px;overflow-wrap:anywhere}
+#edgeResults summary{cursor:pointer}
+#edgeResults p{margin:5px 0}

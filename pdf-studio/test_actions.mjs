@@ -57,3 +57,13 @@ test('batch review binds UTF-8 filenames and invalidates on settings change',asy
   assert.equal(get('Apply').disabled,true);
   assert.equal(get('Review').children.length,0);
 });
+test('edge actions reset object filters and use four physical margins',async()=>{
+  const {get,memory}=editor();
+  get('Order').children[1].children[0].click();
+  const select=get('Step').children[1].children[0];
+  select.value='stretch';
+  select.oninput();
+  await get('Save').onclick();
+  const step=JSON.parse([...memory.values()][0])[0].steps[1];
+  assert.deepEqual(step,{action:'stretch',target:[3,3,3,3]});
+});

@@ -1,7 +1,8 @@
 """Offline, printable audit view. Treat filenames and PDF content as untrusted text."""
 from html import escape
 
-NAMES={'hair':'Haarlinien verstärken','white':'Weiß aussparen','replace':'Farbe ersetzen',
+NAMES={'stretch':'Randstreifen strecken','mirror':'Rand spiegeln','background':'Hintergrund verlängern',
+       'marks':'Schnittmarken entfernen','safety':'Sicherheitsabstand und Randmotiv prüfen','hair':'Haarlinien verstärken','white':'Weiß aussparen','replace':'Farbe ersetzen',
        'opacity':'Deckkraft setzen','black_text':'Vierfarbigen Text mit 100 % K auf reines Schwarz setzen',
        'overprint':'Überdrucken','knockout':'Aussparen'}
 LEVELS={'warning':'Warnung','error':'Fehler','info':'Hinweis'}
@@ -27,6 +28,13 @@ def table(head,body):
 def changes(step):
     for entry in step['changes']:
         r,c=entry['before'],entry['change']
+        if 'new_bleed_pdf' in c:
+            if c['mark_strokes']:
+                yield row(r['page'],'–','Schnittmarken','8 Linien','entfernt')
+            else:
+                yield row(r['page'],'–','Beschnitt · L/O/R/U','TrimBox erhalten',
+                          ' / '.join(c['requested_mm_display_ltrb'])+' mm angefordert')
+            continue
         if 'cmyk' in c:
             old=r['color']+' '+inks(r['values'])
             new='CMYK '+inks(c['cmyk'])
@@ -73,9 +81,20 @@ th{background:#edf3fb}tr{break-inside:avoid}small{color:#496082}strong{color:#93
             parts.append('<strong>Entfernte Metadaten · '+escape(', '.join(removed))+'</strong>')
         if step['count']:
             parts.append(table(['Seite','Objekt-ID','Art','Vorher','Nachher'],changes(step)))
+        for result in step.get('analysis',[]):
+            parts.append('<h3>Seite '+str(result['page'])+'</h3>')
+            if 'error' in result:
+                parts.append(escape(result['error']))
+                continue
+            parts.append(table(['Kante','Soll mm','Deklariert mm','Auffällige Stichproben'],
+                (row(side,e['requested'],e['declared'],str(e['interrupted'])+' / '+str(e['ink_samples']))
+                 for side,e in result['edges'].items())))
+            parts.append('<p>'+str(result['warning_count'])+' Abstandsrisiken · maximal 50 aufgeführt</p>')
+            parts.append(table(['Objekt','Kante','Abstand mm'],
+                (row(w['kind'],w['side'],w['mm']) for w in result['warnings'])))
         for page,reasons in step['skipped'].items():
-            parts.append('<p>Ausgelassen auf Seite '+escape(page)+' · '+escape(', '.join(
-                f'{n} × {reason}' for reason,n in reasons.items()))+'</p>')
+            parts.append('<p>Ausgelassen auf Seite '+escape(page)+' · '+escape(', '.join(reasons if isinstance(reasons,list) else [
+                f'{n} × {reason}' for reason,n in reasons.items()]))+'</p>')
     for key,label in [('after','Befunde nach der Bearbeitung'),('before','Ausgangsbefunde')]:
         pf=report[key]
         parts.append('<h2>'+label+'</h2>')

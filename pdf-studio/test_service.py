@@ -400,6 +400,48 @@ class ServiceTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(body)) as z:
             self.assertNotIn('/GTS_PDFXVersion',PdfReader(io.BytesIO(z.read('corrected.pdf'))).metadata)
 
+    def test_edges_preview_and_batch(self):
+        from test_edge_check import fixture,ART,TEXT
+        from test_actions import profile
+        with tempfile.TemporaryDirectory() as name:
+            path=Path(name)/'edge.pdf'
+            fixture(path,ART+TEXT,second=True)
+            data=path.read_bytes()
+        req=dict(source=hashlib.sha256(data).hexdigest(),mode='inspect_edges',margins=[3]*4,safety=3)
+        def post(stage):
+            return self.post('/api/bleed-'+stage+'?'+urlencode({'request':json.dumps(req)}),data)
+        status,body,_=post('plan')
+        self.assertEqual(status,200,body[:300])
+        self.assertGreater(json.loads(body)['pages'][0]['warning_count'],0)
+        req.pop('safety')
+        req['mode']='stretch'
+        req['per_page']={'2':[1,2,3,4]}
+        status,body,_=post('plan')
+        self.assertEqual(status,200,body[:300])
+        req['token']=json.loads(body)['token']
+        req['preview_page']=2
+        if shutil.which('pdftoppm'):
+            status,body,_=post('preview')
+            self.assertEqual(status,200,body[:300])
+            self.assertTrue(body.startswith(b'\x89PNG'))
+        p=profile(dict(action='safety',target=3),dict(action='background',target=[3]*4,pages='first'),
+                  dict(action='stretch',target=[2]*4,pages='last'))
+        def batch(stage,token):
+            msg=dict(profile=p,policy='preserve',approve=stage=='apply',files=[dict(name='Demo.pdf',size=len(data),token=token)])
+            encoded=json.dumps(msg).encode()
+            return self.request('POST','/api/actions-'+stage,len(encoded).to_bytes(4,'big')+encoded+data,
+                                {'Content-Type':'application/x-printpilot-actions'})
+        status,body,_=batch('plan',None)
+        self.assertEqual(status,200,body[:300])
+        result=json.loads(body)[0]
+        self.assertNotIn('error',result)
+        self.assertEqual(result['count'],2)
+        status,body,_=batch('apply',result['token'])
+        self.assertEqual(status,200,body[:300])
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            self.assertIn('01-Demo-Kopie.pdf',z.namelist(),z.read('Stapelbericht.json')[:400])
+            self.assertIn('Abstandsrisiken',z.read('01-Demo-Protokoll.html').decode())
+
     def test_bleed_plan_preview_and_approved_download(self):
         from pypdf.generic import NameObject as N, RectangleObject as Rect, DecodedStreamObject as Stream
         writer=PdfWriter();page=writer.add_blank_page(80,60);page[N('/TrimBox')]=Rect([0,0,80,60]);content=Stream();content.set_data(b'0 0 1 rg 0 0 80 60 re f 1 0 0 rg 0 0 20 20 re f');page[N('/Contents')]=writer._add_object(content);buffer=io.BytesIO();writer.write(buffer);data=buffer.getvalue();req={'mode':'mirror','source':hashlib.sha256(data).hexdigest(),'margins':[2,3,2,3]}

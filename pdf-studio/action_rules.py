@@ -6,12 +6,15 @@ def number(v, lo, hi):
     return type(v) in (float,int) and lo<=v<=hi
 
 
+EDGE_ACTIONS={'mirror','stretch','background','marks','safety'}
+
+
 def validate_step(step):
     if not isinstance(step,dict) or set(step)-{'action','target','kind','color','values','spot','side',
                                                'pages','first','last','count','size'}:
         raise ValueError('Unbekannte Aktionseinstellung')
     action=step.get('action')
-    if action not in ('white','hair','replace','opacity','overprint','knockout','black_text'):
+    if action not in (*EDGE_ACTIONS,'white','hair','replace','opacity','overprint','knockout','black_text'):
         raise ValueError('Unbekannte Aktion')
     if (step.get('kind','all') not in ('all','text','vector') or
         step.get('side','all') not in ('all','fill','stroke') or
@@ -33,7 +36,16 @@ def validate_step(step):
                             not all(number(v,0 if key=='values' else .01,limit) for v in step[key])):
             raise ValueError('Farbwerte oder Format prüfen')
     target=step.get('target')
-    if action=='replace':
+    if action in EDGE_ACTIONS:
+        if set(step)&{'kind','side','color','spot','values'}:
+            raise ValueError('Beschnittaktionen verwenden nur Seitenfilter')
+        if action=='marks':
+            if 'target' in step:raise ValueError('Schnittmarken benötigen keinen Zielwert')
+        elif action=='safety':
+            if not number(target,.01,30):raise ValueError('Sicherheitsabstand 0,01 bis 30 mm')
+        elif not isinstance(target,list) or len(target)!=4 or not all(number(v,0,30) for v in target):
+            raise ValueError('Vier Beschnittwerte 0 bis 30 mm erforderlich')
+    elif action=='replace':
         if not isinstance(target,list) or len(target)!=4 or not all(number(v,0,100) for v in target):
             raise ValueError('Vier CMYK-Zielwerte von 0 bis 100 eingeben')
     elif action=='opacity':
@@ -62,16 +74,22 @@ def validate(profile):
         validate_step(step)
 
 
-def matches(r, step, pages):
-    n=r['page']
+def matches_page(n,step,pages):
     if step.get('count',len(pages))!=len(pages) or not step.get('first',1)<=n<=step.get('last',len(pages)):
         return False
     if not dict(all=True,odd=n%2==1,even=n%2==0,first=n==1,last=n==len(pages))[step.get('pages','all')]:
         return False
     if 'size' in step:
+        if 'boxes' not in pages[n-1]:return False
         trim=pages[n-1]['boxes']['TrimBox']
         if trim['source']!='defined' or any(abs(float(a)-b)>.1 for a,b in zip(trim['size_mm'],step['size'])):
             return False
+    return True
+
+
+def matches(r,step,pages):
+    if not matches_page(r['page'],step,pages):
+        return False
     if step.get('kind','all') not in ('all','text' if r['text'] else 'vector'):
         return False
     if step.get('side','all') not in ('all',r['side']):

@@ -1075,3 +1075,47 @@ alle unterstützten Farben. Sonderfarbtöne werden linear skaliert. Für
 ICC-Umrechnungen das Farbmanagement nutzen. Es gelten die Grenzen der
 Objektbearbeitung aus 7.2. Die Berichte dienen der Kontrolle und ersetzen
 keine Druckfreigabe. Die Originaldateien bleiben unverändert.
+
+## 7.4 · Randmotiv, Sicherheitsabstand und Beschnittkorrektur
+
+Im Bereich **Beschnittzugabe** die vier Zielwerte in der Reihenfolge links,
+oben, rechts, unten festlegen. Bei individuellen Werten jede Seite in der
+Vorschau aufrufen und die Werte übernehmen. **Randmotiv & Abstände prüfen**
+untersucht die Seitenauswahl mit PyMuPDF (siehe requirements.txt).
+Eine explizite TrimBox ist erforderlich. Seiten ohne eindeutiges Endformat
+werden gemeldet und ausgelassen.
+
+- Die Prüfung unterscheidet deklarierte BleedBox und sichtbaren Rand.
+  Je Kante werden 100 Punkte 0,25 mm innerhalb des Endformats abgetastet.
+  Bei einer erkennbaren Färbung wird an 20, 55 und 90 Prozent des
+  angeforderten Beschnitts nach Motiv gesucht. Ein unterbrochener Verlauf
+  ist ein Hinweis. Weiß, sehr helle Farben, schmale Linien und absichtlich
+  wechselnde Motive können das Ergebnis beeinflussen.
+- Der Sicherheitsabstand beträgt anfangs 3 mm. Orange Rahmen markieren
+  Text und kleinere Grafikobjekte in der Gefahrenzone. Die Klassifikation
+  als mögliches Logo ist eine Näherung anhand der Ausdehnung. Objekte über
+  75 Prozent der Breite oder Höhe sind vom Grafikfilter ausgenommen.
+  Pro Seite werden die ersten 50 Treffer gezeigt. Ein negativer Abstand
+  bedeutet, dass der Objektbereich über eine Schnittkante hinausreicht.
+- **Randstreifen strecken** verlängert den äußersten Streifen von bis zu
+  0,1 mm mit einer positiven Skalierung. Wie beim Spiegeln müssen MediaBox
+  und CropBox der geschützten Fläche entsprechen. Bei bereits ausreichender
+  BleedBox werden vorhandene Ränder dabei nicht überschrieben.
+- **Hintergrundfarbe verlängern** übernimmt die erste deckende, achsenparallele
+  Rechteckfüllung in Gerätegrau, RGB oder CMYK, sofern sie das Endformat
+  vollständig abdeckt. Die Farbe wird hinter das Motiv außerhalb der TrimBox
+  gelegt. Für Fotos und Verläufe ein anderes Verfahren wählen.
+- **Schnittmarken entfernen** erkennt vollständige Sätze aus acht gleichartigen,
+  schwarzen bzw. in Passerfarbe angelegten Vektorlinien außerhalb der
+  geschützten Fläche. Die Erkennung verlangt 1–12 mm Länge, 0,3–12 mm Abstand
+  zum Endformat und höchstens 0,6 pt Stärke. Nur die zugehörigen separaten
+  Zeichenbefehle werden deaktiviert. Seitenrahmen bleiben erhalten.
+  Bei eingebetteten Bildern, Formularen und uneindeutigen Linien keine
+  automatische Entfernung.
+
+Den Plan erstellen, die Vorher-Nachher-Vorschau vergrößern und die Kopie
+erst nach Sichtkontrolle bestätigen. In **Aktionslisten** stehen die
+Randprüfung, Spiegeln, Strecken, Hintergrundverlängerung und Schnittmarken
+als eigene Schritte mit Seitenfiltern bereit. Die Randprüfung verwendet die
+Beschnittvorgabe des Profils. Sie kann vor und nach einer Korrektur stehen.
+Die erzeugten Druckdaten benötigen weiterhin eine fachliche Freigabe.

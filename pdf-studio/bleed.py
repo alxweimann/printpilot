@@ -8,6 +8,7 @@ from pypdf import PdfReader,PdfWriter
 from pypdf.generic import NameObject as N,DictionaryObject as Dict,ArrayObject as Arr,RectangleObject as Rect,DecodedStreamObject as Stream,ContentStream,NumberObject as Num
 from correction import ensure_supported,signature,digest,same_box
 from geometry import mm_to_pt
+from bleed_edges import stretches,background,marks,without_marks
 from inspection import inspect_pdf,contains,MAX_BYTES,decimal
 from pdf_color import metadata_actions,metadata_fingerprint,copy_dict,res,mapping
 
@@ -88,7 +89,7 @@ def valid_margins(value):
 
 
 def make_plan(source,mode,margins,pages=None,per_page=None,metadata_policy='preserve'):
-    if mode not in ('mirror','box_only'):raise ValueError('unsupported bleed mode')
+    if mode not in ('mirror','stretch','background','marks','box_only'):raise ValueError('unsupported bleed mode')
     source=Path(source);before=inspect_pdf(source);default=valid_margins(margins)
     if pages is not None and (not isinstance(pages,list) or not pages or any(type(i) is not int or not 1<=i<=before['page_count'] for i in pages) or len(set(pages))!=len(pages)):raise ValueError('invalid page selection')
     selected=sorted(pages) if pages else list(range(1,before['page_count']+1))
@@ -106,8 +107,32 @@ def make_plan(source,mode,margins,pages=None,per_page=None,metadata_policy='pres
             wanted=(trim[0]-l,trim[1]-b,trim[2]+r,trim[3]+t)
             explicit=boxes['BleedBox']['source']=='defined';existing=rect(boxes['BleedBox']['coordinates_pdf']) if explicit else trim
             target=union(wanted,existing)
-            if explicit and equal(existing,target):skipped.append({'page':number,'reason':'existing declared bleed box already meets request (artwork not verified)'});continue
-            if mode=='box_only':
+            color=None
+            indices=[]
+            page=reader.pages[number-1]
+            if mode=='marks':
+                indices=marks(page,trim,existing,unit)
+                if not indices:
+                    skipped.append(dict(page=number,reason='Kein eindeutiger Satz aus acht Schnittmarken'))
+                    continue
+                target=existing
+                bands=[]
+                new_media,new_crop=media,crop
+            elif mode=='background':
+                if explicit and equal(existing,target) and background(page,target):
+                    skipped.append(dict(page=number,reason='Hintergrund reicht bereits bis zur BleedBox'))
+                    continue
+                if not equal(crop,media) and not contains(crop,target):
+                    skipped.append(dict(page=number,reason='Erweiterung würde verdeckte Seiteninhalte freilegen'))
+                    continue
+                color=background(page,trim)
+                if not color or equal(target,trim):
+                    skipped.append(dict(page=number,reason='Keine eindeutige farbige Hintergrundfläche oder kein Zielrand'))
+                    continue
+                bands=[]
+                new_media,new_crop=union(media,target),union(crop,target)
+            elif explicit and equal(existing,target):skipped.append({'page':number,'reason':'existing declared bleed box already meets request (artwork not verified)'});continue
+            elif mode=='box_only':
                 if not contains(media,target) or not contains(crop,target):skipped.append({'page':number,'reason':'requested box exceeds existing media/crop; no artwork generated in box-only mode'});continue
                 bands=[];new_media=media;new_crop=crop
             else:
@@ -115,11 +140,11 @@ def make_plan(source,mode,margins,pages=None,per_page=None,metadata_policy='pres
                 # or silently declaring unknown content as real bleed.
                 if not equal(media,existing) or not equal(crop,existing):skipped.append({'page':number,'reason':'media/crop do not match protected trim/declared bleed; existing surrounding artwork ambiguous'});continue
                 try:
-                    bands=mirrors(existing,target)
+                    bands=stretches(existing,target,unit) if mode=='stretch' else mirrors(existing,target)
                     if bands:check_artwork(reader.pages[number-1],reader)
                 except (ValueError,TypeError,KeyError,AttributeError) as exc:skipped.append({'page':number,'reason':str(exc)});continue
                 new_media=union(media,target);new_crop=union(crop,target)
-            actions.append({'page':number,'requested_mm_display_ltrb':strings(requested),'rotation':item['rotation'],'user_unit':str(unit),'protected_pdf':strings(existing),'trim_pdf':strings(trim),'old_media_pdf':strings(media),'old_crop_pdf':strings(crop),'new_media_pdf':strings(new_media),'new_crop_pdf':strings(new_crop),'new_bleed_pdf':strings(target),'bands':bands,'synthetic_bleed':bool(bands),'artwork_coverage_verified':False})
+            actions.append({'page':number,'requested_mm_display_ltrb':strings(requested),'rotation':item['rotation'],'user_unit':str(unit),'protected_pdf':strings(existing),'trim_pdf':strings(trim),'old_media_pdf':strings(media),'old_crop_pdf':strings(crop),'new_media_pdf':strings(new_media),'new_crop_pdf':strings(new_crop),'new_bleed_pdf':strings(target),'bands':bands,'background':color,'mark_strokes':indices,'synthetic_bleed':bool(bands or color),'artwork_coverage_verified':False})
     return {'version':1,'kind':'bleed','mode':mode,'source_sha256':before['source_sha256'],'default_margins_mm_ltrb':strings(default),'pages':selected,'per_page':{k:strings(v) for k,v in overrides.items()},'metadata_changes':meta,'actions':actions,'skipped':skipped,'requires_explicit_approval':True,'production_approved':False}
 
 
@@ -137,6 +162,16 @@ def mirror_commands(action):
         matrix=' '.join(fmt(D(v)) for v in band['matrix']).encode()
         result+=b'q\n'+clip_command(band['clip_pdf'])+matrix+b' cm\n/PPBleedOriginal Do\nQ\n'
     return result
+
+
+def underlay(action):
+    commands=['q']
+    color=action['background']
+    commands.append(' '.join(map(fmt,color['values']))+' '+color['op'])
+    for key in ('new_bleed_pdf','trim_pdf'):
+        l,b,r,t=rect(action[key])
+        commands.append(' '.join(map(fmt,(l,b,r-l,t-b)))+' re')
+    return ('\n'.join(commands)+' f*\nQ\nq\n').encode()+clip_command(action['old_media_pdf'])
 
 
 def raw_stream_refs(page):
@@ -164,6 +199,15 @@ def apply(source,plan,output,audit,approved=False):
                 if writer._info is not None:writer._info.get_object().pop(N(k),None)
             for n,a in actions.items():
                 page=writer.pages[n-1]
+                if a['mark_strokes']:
+                    cleaned=without_marks(page,a['mark_strokes'])
+                    if cleaned is None:raise ValueError('Schnittmarken nicht eindeutig')
+                    page[N('/Contents')]=stream(writer,cleaned)
+                    continue
+                if a['background']:
+                    page[N('/Contents')]=Arr([stream(writer,underlay(a)),*raw_stream_refs(page),stream(writer,b'Q\n')])
+                    page[N('/MediaBox')]=Rect(rect(a['new_media_pdf']))
+                    page[N('/CropBox')]=Rect(rect(a['new_crop_pdf']))
                 if a['bands']:
                     resources=copy_dict(res(page));objects=copy_dict(mapping(resources,'/XObject'));form=Stream();form.set_data(page.get_contents().get_data());form.update(Dict({N('/Type'):N('/XObject'),N('/Subtype'):N('/Form'),N('/FormType'):Num(1),N('/BBox'):Rect(rect(a['protected_pdf'])),N('/Resources'):copy_dict(resources)}));objects[N('/PPBleedOriginal')]=writer._add_object(form.flate_encode());resources[N('/XObject')]=objects;page[N('/Resources')]=resources
                     original=raw_stream_refs(page);prefix=stream(writer,mirror_commands(a)+b'q\n'+clip_command(a['protected_pdf']));suffix=stream(writer,b'Q\n');page[N('/Contents')]=Arr([prefix,*original,suffix])
@@ -183,6 +227,13 @@ def apply(source,plan,output,audit,approved=False):
                     def unchanged(page):d=copy_dict(page);d.pop(N('/Parent'),None);return signature(d)
                     if unchanged(p)!=unchanged(q):raise ValueError('untouched page changed')
                     continue
+                if action['mark_strokes']:
+                    if old_geo!=new_geo or q.get_contents().get_data()!=without_marks(p,action['mark_strokes']):
+                        raise ValueError('Schnittmarkenprüfung fehlgeschlagen')
+                    def other(page):
+                        return signature(Dict({k:page.raw_get(k) for k in page if k not in ('/Parent','/Contents')}))
+                    if other(p)!=other(q):raise ValueError('Seiteneigenschaften verändert')
+                    continue
                 if new_geo['issues'] or old_geo['rotation']!=new_geo['rotation'] or old_geo['user_unit']!=new_geo['user_unit']:raise ValueError('output geometry recheck failed')
                 for key,expected_box in (('TrimBox',action['trim_pdf']),('MediaBox',action['new_media_pdf']),('CropBox',action['new_crop_pdf']),('BleedBox',action['new_bleed_pdf'])):
                     if not same_box(expected_box,new_geo['boxes'][key]['coordinates_pdf'],action['user_unit']):raise ValueError(f'{key} mismatch')
@@ -192,7 +243,14 @@ def apply(source,plan,output,audit,approved=False):
                     for key in ('/Parent','/Contents','/Resources','/MediaBox','/CropBox','/BleedBox'):d.pop(N(key),None)
                     return signature(d)
                 if rest(p)!=rest(q):raise ValueError('unexpected page dictionary change')
-                if action['bands']:
+                if action['background']:
+                    refs=raw_stream_refs(q)
+                    if (refs[0].get_object().get_data()!=underlay(action) or
+                        refs[-1].get_object().get_data()!=b'Q\n' or
+                        signature(Arr(refs[1:-1]))!=signature(Arr(raw_stream_refs(p))) or
+                        signature(res(q))!=signature(res(p))):
+                        raise ValueError('Hintergrundprüfung fehlgeschlagen')
+                elif action['bands']:
                     refs=raw_stream_refs(q);original=raw_stream_refs(p)
                     if len(refs)!=len(original)+2 or signature(Arr(refs[1:-1]))!=signature(Arr(original)):raise ValueError('original stream bytes changed')
                     if refs[0].get_object().get_data()!=mirror_commands(action)+b'q\n'+clip_command(action['protected_pdf']) or refs[-1].get_object().get_data()!=b'Q\n':raise ValueError('generated clipping/mirror commands changed')
@@ -202,7 +260,7 @@ def apply(source,plan,output,audit,approved=False):
                     if signature(resources)!=signature(res(p)) or signature(res(form))!=signature(res(p)) or form.get_data()!=p.get_contents().get_data():raise ValueError('original content or resources changed')
                     if not same_box(action['protected_pdf'],form['/BBox'],action['user_unit']):raise ValueError('mirror source bounding box changed')
                 elif signature(Arr(raw_stream_refs(p)))!=signature(Arr(raw_stream_refs(q))) or signature(res(p))!=signature(res(q)):raise ValueError('box-only operation changed content')
-        report={'plan':plan,'applied':True,'source_sha256':before['source_sha256'],'output_sha256':after['source_sha256'],'before':before,'after':after,'verification':'geometry, original raw content streams, resources, synthetic clip commands and untouched pages verified','artwork_coverage_verified':False,'production_approved':False}
+        report={'plan':plan,'applied':True,'source_sha256':before['source_sha256'],'output_sha256':after['source_sha256'],'before':before,'after':after,'verification':'geometry, resources, planned stream changes and untouched pages verified','artwork_coverage_verified':False,'production_approved':False}
         created=[]
         try:
             for path,data in ((output,candidate.read_bytes()),(audit,json.dumps(report,indent=2).encode())):
@@ -215,7 +273,7 @@ def apply(source,plan,output,audit,approved=False):
 
 def main():
     p=argparse.ArgumentParser();sub=p.add_subparsers(dest='command',required=True)
-    plan=sub.add_parser('plan');plan.add_argument('source');plan.add_argument('mode',choices=('mirror','box_only'));plan.add_argument('--margins',nargs=4,required=True,metavar=('LEFT','TOP','RIGHT','BOTTOM'));plan.add_argument('--pages',nargs='+',type=int);plan.add_argument('--per-page',help='JSON page-specific four-margin overrides');plan.add_argument('--working-copy',action='store_true')
+    plan=sub.add_parser('plan');plan.add_argument('source');plan.add_argument('mode',choices=('mirror','stretch','background','marks','box_only'));plan.add_argument('--margins',nargs=4,required=True,metavar=('LEFT','TOP','RIGHT','BOTTOM'));plan.add_argument('--pages',nargs='+',type=int);plan.add_argument('--per-page',help='JSON page-specific four-margin overrides');plan.add_argument('--working-copy',action='store_true')
     edit=sub.add_parser('apply');edit.add_argument('source');edit.add_argument('plan');edit.add_argument('output');edit.add_argument('audit');edit.add_argument('--approve',action='store_true')
     args=p.parse_args()
     try:

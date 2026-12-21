@@ -26,9 +26,15 @@ def render_comparison(original,corrected,action,directory):
 def main():
     p=argparse.ArgumentParser();p.add_argument('input');p.add_argument('request');p.add_argument('directory');args=p.parse_args()
     try:
-        req=json.loads(Path(args.request).read_text());required={'mode','source','stage','margins'};optional={'pages','per_page','metadata_policy','token','approve','preview_page'}
+        req=json.loads(Path(args.request).read_text());required={'mode','source','stage','margins'};optional={'safety','pages','per_page','metadata_policy','token','approve','preview_page'}
         if not isinstance(req,dict) or not required<=set(req) or set(req)-required-optional:raise ValueError('invalid bleed request')
         if req['stage'] not in ('plan','preview','apply'):raise ValueError('invalid stage')
+        if req['mode']=='inspect_edges' and req['stage']=='plan':
+            from edge_check import check
+            result=check(Path(args.input),req['margins'],req.get('safety',3),req.get('pages'),req.get('per_page'))
+            if result['source_sha256']!=req['source']:raise ValueError('source revision differs')
+            print(json.dumps(result))
+            return
         plan=make_plan(args.input,req['mode'],req['margins'],req.get('pages'),req.get('per_page'),req.get('metadata_policy','preserve'))
         if plan['source_sha256']!=req['source']:raise ValueError('source revision differs')
         check=token(plan)

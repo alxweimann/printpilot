@@ -3,7 +3,8 @@ import hashlib
 import json
 import sys
 from pathlib import Path
-from action_rules import validate
+from action_rules import validate, EDGE_ACTIONS, matches_page
+import bleed
 from inspection import inspect_pdf, MAX_BYTES
 from object_edit import plan, apply, digest
 
@@ -23,19 +24,40 @@ def execute(source,profile,policy,folder):
     total=0
     for i,step in enumerate(profile['steps'],1):
         try:
-            draft=plan(current,{'rule':step},policy)
-            edits=draft['actions']
+            edge=step['action'] in EDGE_ACTIONS
+            if edge:
+                geo=inspect_pdf(current)
+                pages=[p['page'] for p in geo['pages'] if matches_page(p['page'],step,geo['pages'])]
+                entry=dict(step=i,action=step['action'],count=0,skipped={},source_sha256=geo['source_sha256'],
+                           metadata=None,changes=[])
+                edits=[]
+                if pages and step['action']=='safety':
+                    from edge_check import check as inspect_edges
+                    entry['analysis']=inspect_edges(current,[profile['settings']['bleed_mm']]*4,
+                                                    step['target'],pages)['pages']
+                elif pages:
+                    draft=bleed.make_plan(current,step['action'],step.get('target',[0]*4),pages,metadata_policy=policy)
+                    edits=draft['actions']
+                    entry.update(count=len(edits),skipped={str(s['page']):[s['reason']] for s in draft['skipped']},
+                                 metadata=draft['metadata_changes'] if edits else None,
+                                 changes=[dict(before=dict(page=a['page']),change=a) for a in edits])
+            else:
+                draft=plan(current,{'rule':step},policy)
+                edits=draft['actions']
+                index={r['id']:r for r in draft['objects']}
+                entry=dict(step=i,action=step['action'],count=len(edits),skipped=draft['skipped'],
+                           source_sha256=draft['source_sha256'],metadata=draft.get('metadata_changes'),
+                           changes=[dict(before=index[e['id']],change=e) for e in edits])
             total+=len(edits)
             if total>30000:
                 raise ValueError('Zu viele Änderungen')
-            index={r['id']:r for r in draft['objects']}
-            entry=dict(step=i,action=step['action'],count=len(edits),skipped=draft['skipped'],
-                       source_sha256=draft['source_sha256'],metadata=draft.get('metadata_changes'),
-                       changes=[dict(before=index[e['id']],change=e) for e in edits])
             if edits:
                 out=folder/f'step-{i}.pdf'
                 audit=folder/'temp.json'
-                apply(current,draft,out,audit)
+                if edge:
+                    bleed.apply(current,draft,out,audit,approved=True)
+                else:
+                    apply(current,draft,out,audit)
                 audit.unlink()
                 if out.stat().st_size>MAX_BYTES:
                     raise ValueError('Zwischenstand größer als 100 MiB')
@@ -62,7 +84,10 @@ def summary(report):
                 after=counts(report['after']),truncated=report['after']['report_truncated'],steps=[])
     for step in report['steps']:
         meta=step['metadata'] or {}
-        result['steps'].append(dict(count=step['count'],skipped=step['skipped'],
+        warnings={str(r['page']):r.get('error') or str(r.get('warning_count',0))+' Abstandsrisiken, '+str(sum(
+            e['missing'] or e['interrupted']>0 for e in r['edges'].values()))+' auffällige Kanten'
+            for r in step.get('analysis',[])}
+        result['steps'].append(dict(count=step['count'],skipped=step['skipped'],edge_check=warnings,
                                     pages=sorted({c['before']['page'] for c in step['changes']}),
                                     remove_xmp=meta.get('remove_xmp',False),
                                     remove_info_keys=meta.get('remove_info_keys',[])))

@@ -1,7 +1,8 @@
 import {currentPDF} from './app.js';
 
 const $=key=>document.getElementById('act'+key);
-const actions={white:'Weiß aussparen',hair:'Haarlinien verstärken',black_text:'CMYK-Text mit 100 % K auf reines Schwarz setzen',replace:'Farbe durch CMYK ersetzen',opacity:'Deckkraft setzen',overprint:'Überdrucken',knockout:'Aussparen'};
+const edges=['mirror','stretch','background','marks','safety'];
+const actions={mirror:'Beschnitt spiegeln',stretch:'Beschnitt strecken',background:'Hintergrund verlängern',marks:'Schnittmarken entfernen',safety:'Sicherheitsabstand und Randmotiv prüfen',white:'Weiß aussparen',hair:'Haarlinien verstärken',black_text:'CMYK-Text mit 100 % K auf reines Schwarz setzen',replace:'Farbe durch CMYK ersetzen',opacity:'Deckkraft setzen',overprint:'Überdrucken',knockout:'Aussparen'};
 const colors={all:'Alle Farben',gray:'Grau',rgb:'RGB',cmyk:'CMYK',spot:'Sonderfarbe'};
 const kinds={all:'Text und Vektor',text:'Text',vector:'Vektor'};
 const sides={all:'Fläche und Kontur',fill:'Fläche',stroke:'Kontur'};
@@ -85,7 +86,7 @@ $('Import').onchange=()=>task(async()=>{
   library(-1);load(p);status('Importiert. Zum Behalten lokal speichern.');
 });
 function description(s){
-  const target=Array.isArray(s.target)?s.target.join('/')+' %':s.target!=null?s.target+(s.action==='hair'?' pt':' %'):'';
+  const target=Array.isArray(s.target)?s.target.join('/')+(edges.includes(s.action)?' mm L/O/R/U':' %'):s.target!=null?s.target+(s.action==='hair'?' pt':s.action==='safety'?' mm':' %'):'';
   return [actions[s.action],target,kinds[s.kind],sides[s.side],colors[s.color],s.spot,s.values?.join('/'),pages[s.pages],
     s.first||s.last?'S. '+(s.first||1)+'–'+(s.last||'Ende'):'',s.count&&s.count+' Seiten',s.size&&s.size.join(' × ')+' mm'].filter(Boolean).join(' · ');
 }
@@ -125,6 +126,11 @@ function render(){
       invalidate();
       if(key==='action'){
         delete s.target;
+        if(edges.includes(v)){
+          for(const k of ['color','spot','side','kind','values']) delete s[k];
+          if(v==='safety') s.target=3;
+          else if(v!=='marks') s.target=[3,3,3,3];
+        }
         if(v==='hair') s.target=.25;
         if(v==='opacity') s.target=100;
         if(v==='replace') s.target=[0,0,0,100];
@@ -135,6 +141,8 @@ function render(){
     };
   }
   field('action','Aktion',actions);
+  if(s.action==='safety') field('target','Sicherheitsabstand in mm');
+  if(['mirror','stretch','background'].includes(s.action)) field('target','Beschnitt links / oben / rechts / unten in mm',null,'3 / 3 / 3 / 3',true);
   if(s.action==='replace'){
     field('target','Ziel CMYK in %',null,'0 / 0 / 0 / 100',true);
     panel.append(node('small','Ohne Farbfilter werden alle unterstützten Farben ersetzt. Sonderfarbtöne werden linear skaliert.'));
@@ -142,9 +150,11 @@ function render(){
   if(s.action==='hair') field('target','Mindestbreite in pt');
   if(s.action==='opacity') field('target','Deckkraft in %');
   panel.append(node('strong','Bedingungen · alle müssen zutreffen'));
+  if(!edges.includes(s.action)){
   field('kind','Objektart',kinds);field('side','Bereich',sides);field('color','Farbe',colors);
   if(s.color==='spot') field('spot','Exakter Sonderfarbname',null,'Alle Sonderfarben');
   if(s.color&&s.color!=='all') field('values','Exakte Werte in %',null,'Alle Tonwerte',true);
+  }
   field('pages','Seitenauswahl',pages);
   field('first','Ab Seite',null,'Erste');field('last','Bis Seite',null,'Letzte');
   field('count','Seitenzahl im Dokument',null,'Beliebig');
@@ -196,7 +206,8 @@ function showReview(){
     if(row.truncated) article.append(node('p','Prüfbericht gekürzt.'));
     row.steps.forEach((s,i)=>{
       article.append(node('p',(i+1)+'. '+actions[steps[i].action]+' · '+s.count+(s.pages.length?' auf S. '+s.pages.join(', '):'')));
-      const skipped=Object.entries(s.skipped).map(([n,reasons])=>'S. '+n+' · '+Object.keys(reasons).join(', '));
+      for(const [n,msg] of Object.entries(s.edge_check||{}))article.append(node('p','Seite '+n+' · '+msg));
+      const skipped=Object.entries(s.skipped).map(([n,reasons])=>'S. '+n+' · '+(Array.isArray(reasons)?reasons:Object.keys(reasons)).join(', '));
       const warn=[s.remove_xmp&&'XMP entfällt',...s.remove_info_keys.map(k=>k+' entfällt'),...skipped.map(v=>'Ausgelassen · '+v)].filter(Boolean);
       if(warn.length){const p=node('p',warn.join('\n'));p.className='actWarn';article.append(p);}
     });

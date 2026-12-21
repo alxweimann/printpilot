@@ -143,7 +143,7 @@ class Handler(BaseHTTPRequestHandler):
             try:return self.respond(200,json.dumps(run_icc(self.server.icc_root,'list')).encode(),'application/json; charset=utf-8')
             except (WorkError,subprocess.TimeoutExpired):return self.error(422,'ICC-Profile konnten nicht gelesen werden.')
             finally:SLOTS.release()
-        assets = {'/object_ui.mjs': ('object_ui.mjs', 'text/javascript'), '/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'), '/style.css': ('style.css', 'text/css'), '/overlay.mjs': ('overlay.mjs', 'text/javascript'), '/color_ui.mjs': ('color_ui.mjs', 'text/javascript'), '/bleed_ui.mjs': ('bleed_ui.mjs', 'text/javascript'), '/impose_ui.mjs': ('impose_ui.mjs', 'text/javascript'), '/machine_ui.mjs': ('machine_ui.mjs', 'text/javascript'), '/press_ui.mjs': ('press_ui.mjs', 'text/javascript'), '/manual_ui.mjs': ('manual_ui.mjs', 'text/javascript')}
+        assets = {'/object_state.mjs': ('object_state.mjs', 'text/javascript'), '/object_ui.mjs': ('object_ui.mjs', 'text/javascript'), '/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'), '/style.css': ('style.css', 'text/css'), '/overlay.mjs': ('overlay.mjs', 'text/javascript'), '/color_ui.mjs': ('color_ui.mjs', 'text/javascript'), '/bleed_ui.mjs': ('bleed_ui.mjs', 'text/javascript'), '/impose_ui.mjs': ('impose_ui.mjs', 'text/javascript'), '/machine_ui.mjs': ('machine_ui.mjs', 'text/javascript'), '/press_ui.mjs': ('press_ui.mjs', 'text/javascript'), '/manual_ui.mjs': ('manual_ui.mjs', 'text/javascript')}
         item = assets.get(urlsplit(self.path).path)
         if not item:
             return self.error(404, 'Nicht gefunden.')
@@ -154,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(403, 'Nur lokale Aufrufe sind zulässig.')
         parsed = urlsplit(self.path)
         if parsed.path=='/api/gang-import':return self.do_gang_import(parsed)
-        if parsed.path in ('/api/pdf-color-plan','/api/pdf-color-apply','/api/bleed-plan','/api/bleed-preview','/api/bleed-apply','/api/impose-plan','/api/impose-preview','/api/impose-apply'):
+        if parsed.path in ('/api/pdf-color-plan','/api/pdf-color-apply','/api/pdf-color-preview','/api/pdf-color-copy','/api/bleed-plan','/api/bleed-preview','/api/bleed-apply','/api/impose-plan','/api/impose-preview','/api/impose-apply'):
             return self.do_pdf_transform(parsed)
         if parsed.path in ('/api/icc/import','/api/color/convert'):
             return self.do_color_post(parsed.path)
@@ -329,8 +329,8 @@ class Handler(BaseHTTPRequestHandler):
                 request=json.loads(params['request'][0])
             bleed=parsed.path.startswith('/api/bleed-');stage=parsed.path.rsplit('-',1)[-1]
             if not isinstance(request,dict) or 'stage' in request:raise ValueError()
-            if stage in ('apply','preview') and not isinstance(request.get('token'),str):raise ValueError()
-            if stage=='apply' and request.get('approve') is not True:raise ValueError()
+            if stage in ('apply','preview','copy') and not isinstance(request.get('token'),str):raise ValueError()
+            if stage in ('apply','copy') and request.get('approve') is not True:raise ValueError()
             request['stage']=stage
         except (ValueError,TypeError):return self.error(400,'Ungültige PDF-Bearbeitungsanfrage.')
         if not 0<size<=MAX_BYTES:return self.error(413,'PDF fehlt oder ist zu groß.')
@@ -348,6 +348,12 @@ class Handler(BaseHTTPRequestHandler):
                 result=subprocess.run(command,capture_output=True,timeout=90)
                 if result.returncode:raise WorkError(result.stderr.decode(errors='replace')[-350:].strip())
                 if stage=='plan':self.respond(200,json.dumps(json.loads(result.stdout)).encode(),'application/json; charset=utf-8')
+                elif stage=='copy':
+                    pdf=directory/'corrected.pdf'
+                    if pdf.stat().st_size>MAX_BYTES:raise WorkError('Arbeitskopie zu groß.')
+                    self.respond(200,pdf.read_bytes(),'application/pdf')
+                elif stage=='preview' and not (bleed or impose):
+                    self.respond(200,(directory/'object-preview.png').read_bytes(),'image/png')
                 elif stage=='preview':self.respond(200,(directory/('impose-preview.png' if impose else 'bleed-preview.png')).read_bytes(),'image/png')
                 else:
                     archive=directory/('impose.zip' if impose else 'bleed.zip' if bleed else 'color.zip')

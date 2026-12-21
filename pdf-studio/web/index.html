@@ -159,7 +159,16 @@
 </details></section><section><h2>Objekte &amp; Druckfarben</h2>
 <details id="objPanel"><summary>Farbplatten &amp; Korrekturen</summary>
 <fieldset id="objControls" disabled>
-<strong id="objPage"></strong>
+<strong id="objPage"></strong><div class="objTools">
+<button id="objUndo" disabled>↶ Zurück</button><button id="objRedo" disabled>↷ Wiederholen</button>
+</div>
+<button id="objSave" disabled>Aktuellen Stand als PDF sichern</button>
+<label>Werkzeug für die Seitenvorschau<select id="objTool">
+<option value="">Aus</option><option value="select">Objekt auswählen</option><option value="sample">Pipette · Zielfarbe aufnehmen</option>
+</select></label>
+<p class="muted small">Auf eine deckende Fläche, Kontur oder Schrift klicken. Die Pipette übernimmt CMYK und Grau direkt. RGB wird näherungsweise umgerechnet. Sonderfarben lassen sich als Zielplatte wählen.</p>
+<div id="objSample"></div>
+
 <label>Separation<select id="objChannel"><option value="tac">Farbauftrag</option></select></label>
 <label>Grenze in % <input id="objLimit" type="number" min="1" max="400" value="300"></label>
 <button id="objRender">Vorschau berechnen</button>
@@ -173,6 +182,8 @@
 <div id="objInfo"></div>
 <label>Aktion oder Profil<select id="objAction">
 <option value="replace">Durch CMYK ersetzen</option>
+<option value="opacity">Deckkraft ändern</option>
+<option value="layer">Ebenen beim Öffnen</option>
 <option value="merge">Sonderfarbe zusammenführen</option>
 <option value="overprint">Überdrucken einschalten</option>
 <option value="knockout">Aussparen</option>
@@ -180,6 +191,10 @@
 <option value="white">Profil · Weiß aussparen</option>
 <option value="safe">Profil · Haarlinien + Weiß</option>
 </select></label>
+<label id="objAlphaLabel" hidden>Deckkraft in %<input id="objAlpha" type="number" min="0" max="100" value="75" step="any" required></label>
+<div id="objLayers" hidden><label>PDF-Ebene<select id="objLayer"></select></label>
+<label>Beim Öffnen<select id="objVisible"><option value="on">Einblenden</option><option value="off">Ausblenden</option></select></label>
+<p class="muted small">Dokumentweit. Druckregeln bleiben erhalten. Gesperrte und dynamische Ebenen sind ausgenommen.</p></div>
 <label id="objTargetLabel" hidden>Zielplatte auf derselben Seite<select id="objTarget"></select></label>
 <div id="objInk"><div class="dimensions"></div><p class="muted small">Zielwerte in %. Bei Sonderfarben den Vollton angeben. Rasterwerte werden linear übernommen, ohne ICC-Umrechnung.</p></div>
 <label>Mindeststärke in pt<input id="objWidth" type="number" min="0.01" max="10" step="0.01" value="0.25"></label>
@@ -187,8 +202,14 @@
 <p id="objRule" class="muted small"></p>
 <label><input type="checkbox" id="objCopy"> Arbeitskopie erlauben, ggf. PDF/X-Angaben und XMP entfernen</label>
 <button id="objPlan">Änderungen prüfen</button>
-<div id="objSummary"></div>
+<div id="objSummary"></div><button id="objCompare" disabled>Vorher / Nachher vergleichen</button>
+<div id="objComparePanel" hidden>
+<label>Links vorher · rechts nachher<input id="objSplit" type="range" min="0" max="100" value="50"></label>
+<button id="objClose">Vergleich schließen</button>
+</div>
+
 <label><input type="checkbox" id="objApprove" disabled> Änderungen an Kopie bestätigen</label>
+<button id="objCommit" class="primary" disabled>In Arbeitskopie übernehmen</button>
 <button class="primary" id="objApply" disabled>Kopie + Prüfprotokoll laden</button>
 </fieldset><p role="status" id="objStatus">Zuerst PDF öffnen.</p>
 </details></section>

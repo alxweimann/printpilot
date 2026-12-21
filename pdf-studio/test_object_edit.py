@@ -100,3 +100,64 @@ class Objects(unittest.TestCase):
         self.assertEqual(result['peak'],400)
         image = Image.open(io.BytesIO(base64.b64decode(result['png'])))
         self.assertEqual(image.getpixel((500,500)),(234,50,70))
+
+    def shared_form(self):
+        writer=PdfWriter()
+        page=writer.add_blank_page(100,100)
+        def form(data,resources):
+            stream=DecodedStreamObject()
+            stream.set_data(data)
+            stream[N('/Subtype')]=N('/Form')
+            stream[N('/BBox')]=Arr(map(NumberObject,[0,0,20,20]))
+            stream[N('/Resources')]=resources
+            return Dict({N('/XObject'):Dict({N('/Logo'):writer._add_object(stream)})})
+        resources=form(b'0 1 0 0 k 0 0 20 20 re f',Dict())
+        page[N('/Resources')]=form(b'/Logo Do',resources)
+        stream=DecodedStreamObject()
+        stream.set_data(b'/Logo Do q 1 0 0 1 50 0 cm /Logo Do Q')
+        page[N('/Contents')]=writer._add_object(stream)
+        writer.write(self.src)
+        return plan(self.src,{})['objects']
+
+    def test_isolated_nested_form(self):
+        rows=self.shared_form()
+        self.assertEqual(len(rows),2)
+        result=self.run_edit(action='replace',id=rows[1]['id'],target=[100,0,0,0])
+        self.assertEqual(result[0]['values'],[0,1,0,0])
+        self.assertEqual(result[1]['values'],[1,0,0,0])
+
+    @unittest.skipUnless(shutil.which('pdftoppm'),'Poppler unavailable')
+    def test_pick_nested(self):
+        from object_edit import pick
+        rows=self.shared_form()
+        self.assertEqual(pick(self.src,1,.6,.9),rows[1]['id'])
+        self.assertEqual(pick(self.src,1,.1,.9),rows[0]['id'])
+        self.assertIsNone(pick(self.src,1,.9,.1))
+
+    def test_opacity_text(self):
+        rows=self.run_edit(action='opacity',id=self.rows[4]['id'],target=35)
+        self.assertEqual([r['alpha'] for r in rows],[1,1,1,1,.35,1])
+
+    def test_layer(self):
+        from pypdf.generic import TextStringObject
+        writer=PdfWriter(clone_from=self.src)
+        ref=writer._add_object(Dict({N('/Type'):N('/OCG'),N('/Name'):TextStringObject('Stanze')}))
+        page=writer.pages[0]
+        page['/Resources'][N('/Properties')]=Dict({N('/Cut'):ref})
+        stream=DecodedStreamObject()
+        stream.set_data(b'/OC /Cut BDC 0 g 0 0 100 100 re f EMC')
+        page[N('/Contents')]=writer._add_object(stream)
+        writer.root_object[N('/OCProperties')]=Dict({N('/OCGs'):Arr([ref]),N('/D'):Dict()})
+        writer.write(self.src)
+        self.assertTrue(plan(self.src,{})['layers'][0]['visible'])
+        self.run_edit(action='layer',id='layer-0',target=False)
+        self.assertFalse(plan(self.out,{})['layers'][0]['visible'])
+
+        if shutil.which('pdftoppm'):
+            from PIL import Image
+            import subprocess
+            for source,expected in [(self.src,0),(self.out,255)]:
+                subprocess.run(['pdftoppm','-singlefile','-scale-to','100','-png',str(source),
+                                str(self.root/'layer')],check=True,capture_output=True)
+                with Image.open(self.root/'layer.png') as im:
+                    self.assertEqual(im.getpixel((50,50))[0],expected)

@@ -71,10 +71,11 @@ def catalog_fingerprint(reader):
     return signature(DictionaryObject({key:root.raw_get(key) for key in root.keys() if str(key)!='/Pages'}))
 
 
-def ensure_supported(reader):
+def ensure_supported(reader, *, allow_layers=False):
     if reader.is_encrypted: raise ValueError('encrypted PDF cannot be corrected')
     if not 1<=len(reader.pages)<=MAX_PAGES: raise ValueError('unsupported page count')
     for key in BLOCK_CATALOG:
+        if allow_layers and key=='/OCProperties': continue
         if key in reader.root_object: raise ValueError(f'unsupported document feature: {key}')
     for page in reader.pages:
         for key in BLOCK_PAGE:

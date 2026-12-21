@@ -46,3 +46,13 @@ details{margin:0 0 16px}summary{cursor:pointer;color:var(--accent);font-size:13p
 #objImage{border-radius:5px;cursor:zoom-in}
 #objSummary,#objInventory,#objInfo,#objStatus{white-space:pre-line;overflow-wrap:anywhere;line-height:1.55;max-height:210px;overflow:auto}
 #objControls strong,#objPeak{color:var(--accent)}
+
+.objTools{display:flex;gap:6px}
+.objTools button{flex:1}
+#objSplit{display:block;width:100%;accent-color:var(--accent)}
+#objComparePanel{padding:10px;background:#232938;border-radius:6px}
+#objComparePanel button{margin-top:8px}
+#paper #objAfter{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#objDivider{position:absolute;top:0;bottom:0;width:2px;background:#4069ed;box-shadow:0 0 0 1px #fff9;pointer-events:none}
+#objControls [hidden]{display:none}
+#objSample{overflow-wrap:anywhere}

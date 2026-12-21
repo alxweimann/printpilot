@@ -1003,3 +1003,33 @@ Prozess- und Sonderfarbplatten inklusive technischer Farben. Rot markiert Werte
 oberhalb der gewählten Grenze (Vorgabe 300 %). Kleine Flächen können bei der
 Rasterung verloren gehen. Die Werte hängen von Ghostscripts Farbmanagement und
 verfügbaren Platten ab. Vor Produktion die Ausgabe am Ziel-RIP prüfen.
+
+## 7.2 · Interaktive Objektbearbeitung
+
+**Objekte & Druckfarben** öffnen und das Werkzeug **Objekt auswählen**
+aktivieren. Ein Klick in die Seitenvorschau ermittelt den Farbauftrag eines
+Text- oder Vektorobjekts. Zwei temporäre Renderings mit komplementären
+Kennfarben dienen der Trefferauswahl. An Kanten, bei Transparenz, winzigen
+Objekten oder komplexen Überlagerungen kann die Zuordnung scheitern.
+Vor der Freigabe den markierten Listeneintrag und die Vorschau prüfen.
+
+- **Pipette** übernimmt die Zielfarbe eines zweiten Objekts. CMYK und Grau
+  werden direkt ausgewertet. Für RGB gilt eine einfache rechnerische Näherung.
+  Für farbverbindliche Umrechnungen die ICC-Funktionen nutzen. Sonderfarben
+  lassen sich innerhalb desselben Ressourcenbereichs zusammenführen.
+- **Verschachtelung** bis acht Form-XObject-Ebenen. Bei Einzelauswahl wird
+  nur die betroffene Platzierung kopiert. Ausgenommen sind unter anderem
+  Transparenzgruppen, geerbte benannte Farbräume, Bilder und externe Verweise.
+- **Deckkraft** ändert die Alpha-Konstante für Fläche oder Kontur. Softmasken
+  und Mischmodi bleiben bestehen. Die Aktion **Ebenen beim Öffnen** steuert
+  die Standardsichtbarkeit vorhandener einfacher PDF-Ebenen nach der Objektprüfung.
+  Gesperrte Ebenen und dynamische Konfigurationen bleiben ausgenommen.
+- **Vorher / Nachher vergleichen** zeigt die aktuelle Seite und die
+  geplante Änderung mit Schieberegler. Die Vorschau wird aus dem geprüften
+  Plan erzeugt. Zum Übernehmen ist eine eigene Bestätigung erforderlich.
+- **In Arbeitskopie übernehmen** öffnet die neue PDF und ermöglicht weitere
+  Bearbeitungen. Zurück und Wiederholen gelten für diese Arbeitskopien im
+  geöffneten Tab. Bis zu 20 Schritte, insgesamt bis zu 256 MiB Dateidaten.
+  Bei einer neuen Änderung nach Zurück entfällt der nachfolgende Verlauf.
+  Vor dem Öffnen einer anderen Datei oder Neuladen den Stand als PDF sichern.
+  Der ZIP-Export mit Protokoll ist separat und ändert den Verlauf nicht.

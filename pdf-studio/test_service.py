@@ -329,6 +329,16 @@ class ServiceTests(unittest.TestCase):
         req['options']['minimum']=1
         self.assertEqual(post('apply')[0],422)
         del req['options']['minimum']
+        del req['approve']
+        self.assertEqual(post('copy')[0],400)
+        if shutil.which('pdftoppm'):
+            status,body,_=post('preview')
+            self.assertEqual(status,200,body[:300])
+            self.assertTrue(body.startswith(b'\x89PNG'))
+        req['approve']=True
+        status,body,_=post('copy')
+        self.assertEqual(status,200,body[:300])
+        self.assertTrue(body.startswith(b'%PDF-'))
         status,body,_=post('apply')
         self.assertEqual(status,200,body[:300])
         with zipfile.ZipFile(io.BytesIO(body)) as z:

@@ -2,7 +2,8 @@
 import base64, io, json, math, subprocess, tempfile
 from pathlib import Path
 from PIL import Image, ImageMath, ImageOps
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter, PageObject
+from pypdf.generic import DecodedStreamObject, NumberObject
 from pypdf.generic import BooleanObject, FloatObject, TextStringObject, ByteStringObject
 from pdf_color import (COLORS, OPS, Dict, N, Arr, copy_dict, mapping, res,
                        metadata_actions, metadata_fingerprint, MAX_ACTIONS)
@@ -16,13 +17,30 @@ DEFAULT = {'gray':[0], 'rgb':[0,0,0], 'cmyk':[0,0,0,1]}
 SIDES = ('fill','stroke')
 
 
-def scan(page, number):
+def form_page(form, parent):
+    child = PageObject(pdf=parent.pdf)
+    child[N('/Contents')] = form
+    child[N('/Resources')] = form['/Resources'] if '/Resources' in form else res(parent)
+    child[N('/UserUnit')] = FloatObject(parent.user_unit)
+    return child
+
+
+def transform(state, args):
+    a,b,c,d = map(float,args[:4])
+    e,f,g,h = state['matrix']
+    state['matrix'] = (a*e+b*g,a*f+b*h,c*e+d*g,c*f+d*h)
+
+
+def scan(page, number, path=(), inherited=None, budget=None):
+    if budget is None:
+        budget = [300000]
+
     stream = page.get_contents()
     if stream is None:
         return [], {}
     spaces = mapping(res(page), '/ColorSpace')
     states = mapping(res(page), '/ExtGState')
-    state = dict(fill=('gray',[0]), stroke=('gray',[0]), op=False, OP=False,
+    state = inherited.copy() if inherited else dict(ca=1,CA=1,fill=('gray',[0]), stroke=('gray',[0]), op=False, OP=False,
                  matrix=(1,0,0,1), width=1, tr=0)
     stack, rows, skips = [], [], {}
     start = None
@@ -32,6 +50,9 @@ def scan(page, number):
         skips[reason] = skips.get(reason, 0) + 1
 
     for idx, (args, op) in enumerate(stream.operations):
+        budget[0] -= 1
+        if budget[0]<0:
+            raise ValueError('Zu viele Zeichenoperationen')
         if op in PATH:
             if start is None:
                 start = idx
@@ -45,15 +66,16 @@ def scan(page, number):
         elif op == b'Q':
             state = stack.pop()
         elif op == b'cm':
-            a,b,c,d = map(float,args[:4])
-            e,f,g,h = state['matrix']
-            state['matrix'] = (a*e+b*g,a*f+b*h,c*e+d*g,c*f+d*h)
+            transform(state,args)
         elif op == b'w':
             state['width'] = float(args[0])
         elif op == b'Tr':
             state['tr'] = int(args[0])
         elif op == b'gs':
             gs = states[args[0]]
+            for key in ('ca','CA'):
+                if '/'+key in gs:
+                    state[key] = float(gs['/'+key])
             for key in ('OP','op'):
                 if '/'+key in gs:
                     state[key] = gs['/'+key].value
@@ -79,7 +101,24 @@ def scan(page, number):
             kind = state[side][0]
             if kind:
                 state[side] = kind, list(map(float,args))
-        elif op in (b'Do',b'sh',b'INLINE IMAGE'):
+        elif op==b'Do':
+            objects = mapping(res(page),'/XObject')
+            form = objects[args[0]] if args[0] in objects else None
+            if form is None or form.get('/Subtype')!='/Form' or '/Group' in form or '/Ref' in form or len(path)>=8:
+                skip('Bild / Gruppe / komplexes XObject')
+                continue
+            nested = state.copy()
+            transform(nested,form.get('/Matrix',[1,0,0,1,0,0]))
+            for side in SIDES:
+                if nested.get(side+'space'):
+                    nested[side] = None,None
+            marks, reasons = scan(form_page(form,page),number,path+(idx,),nested,budget)
+            rows.extend(marks)
+            for reason,count in reasons.items():
+                skips[reason] = skips.get(reason,0)+count
+            if len(rows)>MAX_ACTIONS:
+                raise ValueError('Zu viele Objekte')
+        elif op in (b'sh',b'INLINE IMAGE'):
             skip('XObject / Verlauf / Bild')
         elif op in PAINT or op in TEXT:
             text = op in TEXT
@@ -106,7 +145,9 @@ def scan(page, number):
                         width = state['width']*scale
                     else:
                         skip('Linienbreite bei Verzerrung')
-                rows.append(dict(id=f'{number}.{idx}.{side}', page=number, index=idx,
+                address = '.'.join(map(str,(number,*path,idx,side)))
+                rows.append(dict(id=address, page=number, index=idx, path=list(path),
+                                 alpha=state['CA' if side=='stroke' else 'ca'],
                                  begin=begin, side=side, text=text, color=kind, values=values,
                                  overprint=state['OP' if side=='stroke' else 'op'],
                                  width=width, scale=scale, space=state.get(side+'space'),
@@ -141,13 +182,20 @@ def plan(source, options, policy='preserve'):
             skipped[str(number)] = reasons
         if len(rows)>MAX_ACTIONS:
             raise ValueError('Zu viele Objekte')
-    result = dict(source_sha256=digest(source), objects=rows, skipped=skipped,
+    result = dict(layers=layers(reader),source_sha256=digest(source), objects=rows, skipped=skipped,
                   options=options, actions=[], mode='objects')
     if action=='scan':
         return result
-    ensure_supported(reader)
+    ensure_supported(reader,allow_layers=True)
     result['metadata_changes'] = metadata_actions(reader,policy)
-    if action not in ('replace','merge','overprint','knockout','hair','white','safe'):
+    if action=='layer':
+        layer = next((l for l in result['layers'] if l['id']==options.get('id')),None)
+        if not layer or layer['locked'] or type(options.get('target'))!=bool:
+            raise ValueError('Ebene gesperrt oder nicht unterstützt')
+        if options['target']!=layer['visible']:
+            result['actions'].append(dict(id=layer['id'],visible=options['target']))
+        return result
+    if action not in ('opacity','replace','merge','overprint','knockout','hair','white','safe'):
         raise ValueError('Invalid correction')
     auto = action in ('hair','white','safe')
     anchor = next((r for r in rows if r['id']==options.get('id')),None)
@@ -163,7 +211,7 @@ def plan(source, options, policy='preserve'):
             raise ValueError('Zwei unterschiedliche Sonderfarben wählen')
         for row in rows:
             if row['color']==target:
-                targets[row['page']] = row['space']
+                targets[(row['page'],tuple(row['path']))] = row['space']
     for r in rows:
         if scope!='all' and r['page']!=page:
             continue
@@ -179,10 +227,14 @@ def plan(source, options, policy='preserve'):
                 continue
             if kind!=anchor['color'] or (not kind.startswith('spot:') and values!=anchor['values']):
                 continue
-            if action=='merge':
-                if r['page'] not in targets:
+            if action=='opacity':
+                if not valid(options.get('target'),100):
+                    raise ValueError('Deckkraft 0 bis 100 %')
+                change['alpha'] = options['target']/100
+            elif action=='merge':
+                if (r['page'],tuple(r['path'])) not in targets:
                     raise ValueError('Zielfarbe auf Seite '+str(r['page'])+' nicht direkt verwendet')
-                change.update(spot=target,resource=targets[r['page']],tint=values[0])
+                change.update(spot=target,resource=targets[(r['page'],tuple(r['path']))],tint=values[0])
             elif action=='replace':
                 target = options.get('target')
                 if not isinstance(target,list) or len(target)!=4 or not all(valid(v,100) for v in target):
@@ -196,27 +248,63 @@ def plan(source, options, policy='preserve'):
     return result
 
 
-def rewrite(writer, page, rows, edits):
+def pdf_number(n):
+    return NumberObject(n) if int(n)==n else FloatObject(n)
+
+
+def rewrite(writer, page, rows, edits, depth=0):
     stream = page.get_contents()
     resources = copy_dict(res(page))
     states = copy_dict(mapping(resources,'/ExtGState'))
     groups = {}
     for r in rows:
         if r['id'] in edits:
-            groups.setdefault(r['index'],[]).append((r,edits[r['id']]))
+            if len(r['path'])==depth:
+                groups.setdefault(r['index'],[]).append((r,edits[r['id']]))
+    children = {}
+    for r in rows:
+        if r['id'] in edits and len(r['path'])>depth:
+            children.setdefault(r['path'][depth],[]).append(r)
+    if children:
+        objects = copy_dict(mapping(resources,'/XObject'))
+        for i, marks in children.items():
+            form = objects[stream.operations[i][0][0]]
+            child = form_page(form,page)
+            original = text_bytes(child)
+            rewrite(writer,child,marks,edits,depth+1)
+            if text_bytes(child)!=original:
+                raise ValueError('Form text bytes changed')
+            clone = DecodedStreamObject()
+            for k in form:
+                if k not in ('/Length','/Filter','/DecodeParms','/Resources'):
+                    clone[k] = form.raw_get(k)
+            clone.set_data(child['/Contents'].get_data())
+            clone[N('/Resources')] = child['/Resources']
+            name = N('/PPForm'+str(i))
+            while name in objects:
+                name = N(name+'x')
+            objects[name] = writer._add_object(clone)
+            stream.operations[i] = ([name],b'Do')
+        resources[N('/XObject')] = objects
     before, after = {}, {}
     for idx, group in groups.items():
         mark = group[0][0]
         prefix, suffix = [([],b'q')], [([],b'Q')]
         if mark['text']:
             prefix, suffix = [], []
-        flags = {}
+        flags, restore = {}, {}
         for r, change in group:
             stroke = r['side']=='stroke'
             if 'width' in change:
                 prefix.append(([FloatObject(change['width'])],b'w'))
-            if 'cmyk' in change or 'spot' in change:
-                if 'spot' in change:
+            if 'alpha' in change:
+                key = N('/CA' if stroke else '/ca')
+                flags[key] = pdf_number(change['alpha'])
+                restore[key] = pdf_number(r['alpha'])
+            if 'cmyk' in change or 'spot' in change or 'pick' in change:
+                if 'pick' in change:
+                    prefix.append(([FloatObject(c/255) for c in change['pick']],b'RG' if stroke else b'rg'))
+                elif 'spot' in change:
                     prefix.extend([([N(change['resource'])],b'CS' if stroke else b'cs'),
                                    ([FloatObject(change['tint'])],b'SCN' if stroke else b'scn')])
                 else:
@@ -231,7 +319,7 @@ def rewrite(writer, page, rows, edits):
             if 'overprint' in change:
                 flags[N('/OP' if stroke else '/op')] = BooleanObject(change['overprint'])
         if flags:
-            original_flags = Dict({N('/OP'):BooleanObject(mark['stroke_op']),
+            original_flags = Dict({**restore,N('/OP'):BooleanObject(mark['stroke_op']),
                                    N('/op'):BooleanObject(mark['fill_op'])})
             def setting(values):
                 name = N('/PPEdit'+str(idx))
@@ -279,6 +367,10 @@ def apply(source, approved_plan, output, audit):
         writer.root_object.pop(N('/Metadata'),None)
     for key in changes['remove_info_keys']:
         writer._info.get_object().pop(N(key),None)
+    if approved_plan['options'].get('action')=='opacity' and writer.pdf_header<'%PDF-1.4':
+        writer.pdf_header = '%PDF-1.4'
+    if approved_plan['options'].get('action')=='layer':
+        set_layer(writer,approved_plan['options'])
     expected = []
     for n,page in enumerate(writer.pages,1):
         rows = [r for r in approved_plan['objects'] if r['page']==n]
@@ -288,7 +380,8 @@ def apply(source, approved_plan, output, audit):
     data = io.BytesIO()
     writer.write(data)
     new = PdfReader(data,strict=True)
-    if metadata_fingerprint(reader,changes)!=metadata_fingerprint(new,changes) or len(new.pages)!=len(expected):
+    reference = writer if approved_plan['options'].get('action')=='layer' else reader
+    if metadata_fingerprint(reference,changes)!=metadata_fingerprint(new,changes) or len(new.pages)!=len(expected):
         raise ValueError('Unexpected document change')
     for n,page in enumerate(new.pages,1):
         if text_bytes(page)!=text_bytes(reader.pages[n-1]):
@@ -333,3 +426,66 @@ def plates(source, page, channel, limit):
         buf = io.BytesIO()
         image.save(buf,'PNG')
         return dict(channels=sorted(files),peak=peak,png=base64.b64encode(buf.getvalue()).decode())
+
+
+def layers(document):
+    if '/OCProperties' not in document.root_object:
+        return []
+    oc = document.root_object['/OCProperties']
+    cfg = oc['/D']
+    base = cfg.get('/BaseState','/ON')
+    complex_config = base not in ('/ON','/OFF') or bool(cfg.get('/AS') or cfg.get('/RBGroups'))
+    result = []
+    for i,ref in enumerate(oc['/OCGs']):
+        group = ref.get_object()
+        on, off = (ref in cfg.get(k,[]) for k in ('/ON','/OFF'))
+        result.append(dict(id='layer-'+str(i),name=str(group.get('/Name',i+1)),
+                           visible=on or (base=='/ON' and not off),
+                           locked=complex_config or ref in cfg.get('/Locked',[]) or
+                           '/Usage' in group or (on and off)))
+    return result
+
+
+def set_layer(writer, options):
+    oc = writer.root_object['/OCProperties']
+    cfg = copy_dict(oc['/D'])
+    ref = oc['/OCGs'][int(options['id'].split('-')[1])]
+    for k in ('/ON','/OFF'):
+        values = Arr(x for x in cfg.get(k,[]) if x!=ref)
+        if options['target']==(k=='/ON'):
+            values.append(ref)
+        cfg[N(k)] = values
+    oc[N('/D')] = cfg
+
+
+def pick(source, page, x, y):
+    """Render two complementary mark IDs. Unchanged images cannot match both."""
+    if type(page)!=int or not valid(x,1) or not valid(y,1):
+        raise ValueError('Ungültiger Auswahlpunkt')
+    reader = PdfReader(source,strict=True)
+    if not 1<=page<=len(reader.pages):
+        raise ValueError('Ungültige Seite')
+    rows, _ = scan(reader.pages[page-1],page)
+    if not rows:
+        return None
+    samples = []
+    with tempfile.TemporaryDirectory() as root:
+        path = Path(root)/'pick.pdf'
+        for reverse in (False,True):
+            writer = PdfWriter(clone_from=reader,strict=True)
+            edits = {}
+            for i,r in enumerate(rows):
+                code = [10+10*((i//d)%24) for d in (1,24,576)]
+                edits[r['id']] = dict(pick=[255-v for v in code] if reverse else code)
+            rewrite(writer,writer.pages[page-1],rows,edits)
+            writer.write(path)
+            subprocess.run(['pdftoppm','-f',str(page),'-l',str(page),'-singlefile','-scale-to','1600',
+                            '-hide-annotations','-aa','no','-aaVector','no','-png',str(path),str(path.parent/'hit')],
+                           check=True,timeout=25,capture_output=True)
+            with Image.open(path.parent/'hit.png') as im:
+                samples.append(im.getpixel((min(int(x*im.width),im.width-1),min(int(y*im.height),im.height-1))))
+    first,second = samples
+    if any(abs(a+b-255)>2 or abs(a-round(a/10)*10)>1 or not 9<=a<=241 for a,b in zip(first,second)):
+        return None
+    idx = sum((round(c/10)-1)*d for c,d in zip(first,(1,24,576)))
+    return rows[idx]['id'] if idx<len(rows) else None

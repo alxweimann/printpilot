@@ -309,6 +309,42 @@ class ServiceTests(unittest.TestCase):
         status,body,_=self.request('POST','/api/color/convert',json.dumps(request).encode(),{'Content-Type':'application/json'});self.assertEqual(status,200,body);self.assertEqual(json.loads(body)['output_cmyk_percent'],[0,0,0,100])
         self.assertEqual(self.request('POST','/api/icc/import',b'bad',{'Content-Type':'application/octet-stream'})[0],422)
 
+    def test_action_batch(self):
+        from test_actions import fixture,profile
+        p=profile(dict(action='hair',target=.25),dict(action='white'))
+        def send(stage,inputs,approved=False):
+            req=dict(profile=p,policy='preserve',approve=approved,
+                     files=[dict(name='../Vorlage.pdf',size=len(data),token=token) for data,token in inputs])
+            encoded=json.dumps(req).encode()
+            body=len(encoded).to_bytes(4,'big')+encoded+b''.join(data for data,_ in inputs)
+            return self.request('POST','/api/actions-'+stage,body,{'Content-Type':'application/x-printpilot-actions'})
+        self.assertEqual(self.request('GET','/actions.mjs')[0],200)
+        self.assertEqual(self.request('POST','/api/actions-validate',json.dumps(p).encode(),
+                                      {'Content-Type':'application/json'})[0],200)
+        data=fixture()
+        status,body,_=send('plan',[(b'broken',None),(data,None),(self.pdf,None)])
+        self.assertEqual(status,200,body[:300])
+        results=json.loads(body)
+        self.assertIn('error',results[0])
+        self.assertEqual(results[1]['count'],3)
+        self.assertEqual(results[2]['count'],0)
+        good=results[1]['token']
+        self.assertEqual(send('apply',[(data,good)])[0],400)
+        status,body,_=send('apply',[(data,'changed'),(data,good),(self.pdf,results[2]['token'])],True)
+        self.assertEqual(status,200,body[:300])
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            self.assertFalse(any('..' in name for name in z.namelist()))
+            batch=json.loads(z.read('Stapelbericht.json'))
+            self.assertIn('error',batch['files'][0])
+            self.assertEqual(len([s for s in z.namelist() if s.endswith('.pdf')]),1,batch)
+            html=z.read('02-Vorlage-Protokoll.html').decode()
+            self.assertIn('0,25 pt',html)
+            self.assertIn('Befunde nach der Bearbeitung',html)
+            audit=json.loads(z.read('02-Vorlage-Protokoll.json'))
+            self.assertEqual(audit['output_sha256'],hashlib.sha256(z.read('02-Vorlage-Kopie.pdf')).hexdigest())
+            self.assertEqual(len(audit['steps'][0]['changes']),3)
+            self.assertIn('03-Vorlage-Protokoll.json',z.namelist())
+
     def test_object_api(self):
         from pypdf.generic import DecodedStreamObject
         writer=PdfWriter()

@@ -167,7 +167,10 @@ def valid(v, limit):
 
 def plan(source, options, policy='preserve'):
     reader = PdfReader(source, strict=True)
-    if set(options)-{'action','id','scope','target','minimum','page'}:
+    if set(options)=={'rule'}:
+        from action_rules import validate_step
+        validate_step(options['rule'])
+    elif set(options)-{'action','id','scope','target','minimum','page'}:
         raise ValueError('Invalid object options')
     action = options.get('action','scan')
     scope = options.get('scope','one')
@@ -184,6 +187,19 @@ def plan(source, options, policy='preserve'):
             raise ValueError('Zu viele Objekte')
     result = dict(layers=layers(reader),source_sha256=digest(source), objects=rows, skipped=skipped,
                   options=options, actions=[], mode='objects')
+    if 'rule' in options:
+        from action_rules import matches, correction
+        from inspection import inspect_page
+        pages=[inspect_page(p,i,None,0) for i,p in enumerate(reader.pages,1)]
+        for row in rows:
+            if matches(row,options['rule'],pages):
+                change=correction(row,options['rule'])
+                if change:
+                    result['actions'].append(dict(id=row['id'],**change))
+        if result['actions']:
+            ensure_supported(reader,allow_layers=True)
+            result['metadata_changes']=metadata_actions(reader,policy)
+        return result
     if action=='scan':
         return result
     ensure_supported(reader,allow_layers=True)
@@ -367,7 +383,7 @@ def apply(source, approved_plan, output, audit):
         writer.root_object.pop(N('/Metadata'),None)
     for key in changes['remove_info_keys']:
         writer._info.get_object().pop(N(key),None)
-    if approved_plan['options'].get('action')=='opacity' and writer.pdf_header<'%PDF-1.4':
+    if any('alpha' in a for a in edits.values()) and writer.pdf_header<'%PDF-1.4':
         writer.pdf_header = '%PDF-1.4'
     if approved_plan['options'].get('action')=='layer':
         set_layer(writer,approved_plan['options'])

@@ -143,7 +143,7 @@ class Handler(BaseHTTPRequestHandler):
             try:return self.respond(200,json.dumps(run_icc(self.server.icc_root,'list')).encode(),'application/json; charset=utf-8')
             except (WorkError,subprocess.TimeoutExpired):return self.error(422,'ICC-Profile konnten nicht gelesen werden.')
             finally:SLOTS.release()
-        assets = {'/object_state.mjs': ('object_state.mjs', 'text/javascript'), '/object_ui.mjs': ('object_ui.mjs', 'text/javascript'), '/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'), '/style.css': ('style.css', 'text/css'), '/overlay.mjs': ('overlay.mjs', 'text/javascript'), '/color_ui.mjs': ('color_ui.mjs', 'text/javascript'), '/bleed_ui.mjs': ('bleed_ui.mjs', 'text/javascript'), '/impose_ui.mjs': ('impose_ui.mjs', 'text/javascript'), '/machine_ui.mjs': ('machine_ui.mjs', 'text/javascript'), '/press_ui.mjs': ('press_ui.mjs', 'text/javascript'), '/manual_ui.mjs': ('manual_ui.mjs', 'text/javascript')}
+        assets = {'/actions.mjs': ('actions.mjs', 'text/javascript'), '/object_state.mjs': ('object_state.mjs', 'text/javascript'), '/object_ui.mjs': ('object_ui.mjs', 'text/javascript'), '/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'), '/style.css': ('style.css', 'text/css'), '/overlay.mjs': ('overlay.mjs', 'text/javascript'), '/color_ui.mjs': ('color_ui.mjs', 'text/javascript'), '/bleed_ui.mjs': ('bleed_ui.mjs', 'text/javascript'), '/impose_ui.mjs': ('impose_ui.mjs', 'text/javascript'), '/machine_ui.mjs': ('machine_ui.mjs', 'text/javascript'), '/press_ui.mjs': ('press_ui.mjs', 'text/javascript'), '/manual_ui.mjs': ('manual_ui.mjs', 'text/javascript')}
         item = assets.get(urlsplit(self.path).path)
         if not item:
             return self.error(404, 'Nicht gefunden.')
@@ -153,6 +153,19 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.error(403, 'Nur lokale Aufrufe sind zulässig.')
         parsed = urlsplit(self.path)
+        if parsed.path=='/api/actions-validate':
+            from action_rules import validate
+            try:
+                size=int(self.headers.get('Content-Length','0'))
+                if (not 0<size<=65536 or self.headers.get('Transfer-Encoding') or
+                    self.headers.get('Content-Type')!='application/json'):
+                    raise ValueError('Profil als JSON bis 64 KiB erforderlich')
+                validate(json.loads(self.rfile.read(size)))
+                return self.respond(200,b'{}','application/json')
+            except (TypeError,ValueError,RecursionError) as exc:
+                return self.error(400,str(exc)[:300])
+        if parsed.path in ('/api/actions-plan','/api/actions-apply'):
+            return self.do_actions(parsed)
         if parsed.path=='/api/gang-import':return self.do_gang_import(parsed)
         if parsed.path in ('/api/pdf-color-plan','/api/pdf-color-apply','/api/pdf-color-preview','/api/pdf-color-copy','/api/bleed-plan','/api/bleed-preview','/api/bleed-apply','/api/impose-plan','/api/impose-preview','/api/impose-apply'):
             return self.do_pdf_transform(parsed)
@@ -309,6 +322,28 @@ class Handler(BaseHTTPRequestHandler):
         except subprocess.TimeoutExpired:self.error(504,'Zeitlimit bei PDF-Zusammenstellung erreicht.')
         except (OSError,ValueError):self.error(400,'PDF-Zusammenstellung fehlgeschlagen.')
         finally:SLOTS.release()
+
+    def do_actions(self,parsed):
+        from action_batch import unpack,process
+        if parsed.query or self.headers.get('Content-Type')!='application/x-printpilot-actions' or self.headers.get('Transfer-Encoding'):
+            return self.error(415,'Aktionsstapel erforderlich.')
+        if not SLOTS.acquire(blocking=False):
+            return self.error(503,'Dienst beschäftigt.')
+        try:
+            stage=parsed.path.split('-')[-1]
+            req=unpack(self.rfile,int(self.headers.get('Content-Length','0')),stage)
+            with tempfile.TemporaryDirectory(prefix='printpilot-actions-') as name:
+                results=process(self.rfile,req,stage,Path(name))
+                if stage=='plan':
+                    self.respond(200,json.dumps(results).encode(),'application/json; charset=utf-8')
+                else:
+                    failed=sum('error' in r for r in results)
+                    self.respond(200,(Path(name)/'actions.zip').read_bytes(),'application/zip',
+                                 {'X-PrintPilot-Failed':str(failed)})
+        except (ValueError,TypeError,OSError,RecursionError) as exc:
+            self.error(400,str(exc)[:300])
+        finally:
+            SLOTS.release()
 
     def do_pdf_transform(self,parsed):
         impose=parsed.path.startswith('/api/impose-')

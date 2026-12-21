@@ -1033,3 +1033,45 @@ Vor der Freigabe den markierten Listeneintrag und die Vorschau prüfen.
   Bei einer neuen Änderung nach Zurück entfällt der nachfolgende Verlauf.
   Vor dem Öffnen einer anderen Datei oder Neuladen den Stand als PDF sichern.
   Der ZIP-Export mit Protokoll ist separat und ändert den Verlauf nicht.
+
+## 7.3 · Aktionslisten und Stapelverarbeitung
+
+Im Seitenbereich **Aktionslisten → Profile & Stapelverarbeitung** öffnen.
+Die Vorlagen „Iridesse – Druckdaten vorbereiten“ und „Offset – Druckdaten
+vorbereiten“ sind editierbare Startwerte. Beide sparen überdruckendes
+Geräteweiß aus und verstärken dünne Vektorkonturen. Vorgaben für die Iridesse
+sind 0,25 pt und 250 ppi, für Offset 0,30 pt und 300 ppi. Der Beschnitt
+beträgt bei der Prüfung jeweils 3 mm. Diese Werte sind keine Drucknormen.
+Die Prüfung der Auflösung, des Beschnitts und des nominalen Farbauftrags
+korrigiert diese Eigenschaften nicht automatisch.
+
+1. Namen, Druckverfahren und Prüfgrenzen anpassen. Bis zu 20 Schritte anlegen,
+   duplizieren, verschieben oder entfernen. Eigene Listen im Browser speichern
+   oder als JSON exportieren und später importieren. Die Bibliothek gilt für
+   den aktuellen Browser und die lokale Serveradresse einschließlich Port.
+2. Pro Schritt eine Aktion und die gewünschten Bedingungen wählen. Alle
+   Bedingungen gelten gemeinsam. Zahlenlisten mit Schrägstrichen trennen.
+   Leere Filter schränken die Auswahl nicht ein. „Seitenzahl im Dokument“
+   prüft die Gesamtzahl. Seitenauswahl und Bereich beziehen sich auf die
+   Seitennummer ab 1. Das Format verlangt eine explizite TrimBox, beachtet
+   Rotation und UserUnit und erlaubt ±0,1 mm je Achse.
+3. Die geöffnete PDF oder bis zu 30 PDFs mit insgesamt maximal 100 MiB
+   wählen. „Stapel prüfen“ simuliert alle Schritte nacheinander an temporären
+   Arbeitskopien. Jeder Schritt liest den letzten Stand neu. Bei einem Fehler
+   wird keine Teilkorrektur dieser Datei ausgegeben. Andere Dateien laufen
+   weiter. Zeitlimit pro Datei und Durchlauf 90 Sekunden.
+4. Fehler, Warnungen, Seiten und ausgelassene Inhalte prüfen. Gewünschte
+   Dateien markieren und bestätigen. Beim Export muss der neu berechnete
+   Bericht einschließlich Quell- und Ergebnishash mit der Vorschau übereinstimmen.
+   Das ZIP enthält eine nummerierte Kopie je geänderter PDF, HTML- und
+   JSON-Protokolle je erfolgreich ausgewählter Datei und Stapelbericht.json.
+   Der Stapelbericht umfasst die beim Export ausgewählten Dateien. Bereits
+   bei der Planung abgelehnte PDFs werden nur in der Oberfläche gemeldet.
+
+Unterstützt werden Farbwechsel auf feste CMYK-Werte, reines Schwarz für
+CMYK-Text mit 100 % K und weiteren Anteilen, Überdrucken, Aussparen,
+Weißkorrektur, Deckkraft und Haarlinien. Ohne Filter trifft ein Farbwechsel
+alle unterstützten Farben. Sonderfarbtöne werden linear skaliert. Für
+ICC-Umrechnungen das Farbmanagement nutzen. Es gelten die Grenzen der
+Objektbearbeitung aus 7.2. Die Berichte dienen der Kontrolle und ersetzen
+keine Druckfreigabe. Die Originaldateien bleiben unverändert.

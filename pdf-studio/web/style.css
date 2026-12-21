@@ -56,3 +56,22 @@ details{margin:0 0 16px}summary{cursor:pointer;color:var(--accent);font-size:13p
 #objDivider{position:absolute;top:0;bottom:0;width:2px;background:#4069ed;box-shadow:0 0 0 1px #fff9;pointer-events:none}
 #objControls [hidden]{display:none}
 #objSample{overflow-wrap:anywhere}
+
+#actEditor,#actStep,#actOrder,#actReview{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;font-size:13px}
+#actEditor{border:0;padding:14px 0;margin:0}
+#actEditor input:not([type=file],[type=checkbox]),#actEditor select{display:block;width:100%;margin-top:5px;min-width:0}
+#actEditor .actPair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#actEditor strong{margin-top:10px}
+#actEditor .button{text-align:center}
+#actStep,#actReview article{padding:10px;border-radius:7px;background:#191e28;line-height:1.55}
+#actOrder div{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,30px);gap:4px}
+#actOrder button{padding:6px;line-height:1.4}
+#actOrder button:first-child{text-align:left}
+#actOrder [aria-pressed=true]{border-color:#9bbaff;color:#c5d6ff;background:#293851}
+#actEditor [hidden]{display:none}
+#actNames,#actStatus,#actReview,#actOrder{white-space:pre-line;overflow-wrap:anywhere;line-height:1.5}
+#actNames{max-height:105px;overflow:auto}
+#actReview{max-height:440px;overflow:auto}
+#actReview article p{margin:6px 0}
+#actReview .actWarn{color:#ffd590}
+#actStatus{font-size:13px}

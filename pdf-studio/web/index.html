@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PrintPilot PDF Studio</title><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script><script type="module" src="/color_ui.mjs"></script><script type="module" src="/bleed_ui.mjs"></script><script type="module" src="/impose_ui.mjs"></script><script type="module" src="/object_ui.mjs"></script></head>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PrintPilot PDF Studio</title><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script><script type="module" src="/color_ui.mjs"></script><script type="module" src="/bleed_ui.mjs"></script><script type="module" src="/impose_ui.mjs"></script><script type="module" src="/object_ui.mjs"></script><script type="module" src="/actions.mjs"></script></head>
 <body><header><div class="brand"><span class="mark">P</span><div><strong>PrintPilot</strong><span>PDF Studio</span></div></div><div class="header-actions"><span class="local"><i></i> Lokal</span><label class="button primary">PDF öffnen<input id="file" type="file" accept="application/pdf,.pdf"></label></div></header>
 <main><section class="workspace"><div class="toolbar"><div id="filename" class="filename">Kein Dokument geöffnet</div><div class="pagination"><button id="prev" disabled aria-label="Vorherige Seite">‹</button><span id="pageText">– / –</span><button id="next" disabled aria-label="Nächste Seite">›</button></div><label class="zoom">Zoom <select id="zoom"><option value="fit">Einpassen</option><option value="100">100 %</option><option value="150">150 %</option><option value="200">200 %</option></select></label></div>
 <div id="canvas" class="canvas"><div id="empty" class="empty"><div class="document-icon">PDF</div><h1>PDF öffnen</h1><p>Ziehe eine PDF-Datei hierher oder öffne sie über die Dateiauswahl.</p><p class="muted">Die Originaldatei bleibt unverändert.</p></div><div id="paper" class="paper" hidden><img id="preview" alt="PDF-Seitenvorschau"><div id="overlays" aria-hidden="true"></div></div><div id="busy" class="busy" hidden>PDF wird verarbeitet …</div></div><footer><span id="status" role="status" aria-live="polite">Bereit</span><span>Geometrieprüfung · keine Druckfreigabe</span></footer></section>
@@ -156,7 +156,37 @@
 <div id="imposeLayoutWrap" hidden><label id="imposeSideWrap" hidden>Bogenseite<select id="imposeSide"><option value="1">Schöndruck</option><option value="2">Widerdruck</option></select></label><canvas id="imposeLayout" width="640" height="460" aria-label="Bogenplan mit Trim- und Beschnittkanten"></canvas><div id="imposeFormStats" class="small muted" hidden></div><p id="imposeLayoutNote" class="small muted">Pastellflächen: Beschnitt · dunkle Linien: Endformat.</p></div>
 <button id="imposePreview" class="button wide" disabled>PDF-Bogenvorschau</button><div id="imposePreviewWrap" hidden><img id="imposePreviewImage" alt="Gerenderter Druckbogen"><a id="imposePreviewOpen" target="_blank" rel="noopener">Vorschau vergrößern</a></div>
 <label id="imposeApprovalLabel" class="approval" hidden><input type="checkbox" id="imposeApprove"> Diesen Bogen als neue PDF erzeugen.</label><button id="imposeApply" class="button primary wide" disabled>Druckbogen + Protokoll</button><p id="imposeStatus" role="status" class="small muted">Keine automatische Druckfreigabe.</p>
-</details></section><section><h2>Objekte &amp; Druckfarben</h2>
+</details></section><section><h2>Aktionslisten</h2>
+<details id="actPanel"><summary>Profile &amp; Stapelverarbeitung</summary>
+<fieldset id="actEditor">
+<label>Vorlage oder eigene Liste<select id="actLibrary"></select></label>
+<label>Name<input id="actName" maxlength="100" required></label>
+<div class="actPair">
+<label>Druckverfahren<select id="actProcess"><option value="digital">Digitaldruck</option><option value="offset">Offsetdruck</option></select></label>
+<label>Bildauflösung · ppi<input id="actPpi" type="number" min="1" max="10000" required></label>
+<label>Beschnitt · mm<input id="actBleed" type="number" min="0" max="100" step="any" required></label>
+<label>Farbauftrag · %<input id="actTac" type="number" min="1" max="400" step="any" placeholder="ohne Grenze"></label>
+</div>
+<p class="muted small">Die Grenzwerte dienen der Vor- und Nachprüfung. Farbauftrag anhand der CMYK-Objektwerte, ohne Überlagerungen.</p>
+<div class="actPair"><button id="actSave">Lokal speichern</button><button id="actDelete">Eigene löschen</button>
+<button id="actExport">JSON exportieren</button><label class="button">Importieren<input type="file" id="actImport" accept=".json,application/json"></label></div>
+<strong>Reihenfolge</strong>
+<div id="actOrder"></div>
+<div class="actPair"><button id="actAdd">+ Aktion</button><button id="actClone">Duplizieren</button></div>
+<div id="actStep"></div>
+<strong>PDF-Auswahl</strong>
+<div class="actPair"><button id="actCurrent">Geöffnete PDF</button><label class="button">Stapel wählen<input id="actFiles" type="file" accept=".pdf,application/pdf" multiple></label></div>
+<div id="actNames"></div>
+<p class="muted small">Bis zu 30 PDFs und insgesamt 100 MiB. Jede Datei wird einzeln verarbeitet. Originale bleiben unverändert.</p>
+<label><input type="checkbox" id="actCopy"> Arbeitskopien erlauben, ggf. PDF/X-Angaben und XMP entfernen</label>
+<button id="actPlan" class="primary">Stapel prüfen</button>
+<div id="actReview"></div>
+<label><input type="checkbox" id="actApprove" disabled> Ausgewählte Dateien und Änderungen geprüft</label>
+<button id="actApply" class="primary" disabled>Kopien &amp; Protokolle als ZIP</button>
+</fieldset>
+<p id="actStatus" role="status"></p>
+</details></section>
+<section><h2>Objekte &amp; Druckfarben</h2>
 <details id="objPanel"><summary>Farbplatten &amp; Korrekturen</summary>
 <fieldset id="objControls" disabled>
 <strong id="objPage"></strong><div class="objTools">

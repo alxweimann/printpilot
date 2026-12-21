@@ -907,3 +907,36 @@ Hilfslinien ziehen. Sie sind zunächst ungedruckt und wirken bei aktivem Einrast
 als Fanglinien. Die Maßanzeige gibt die Ausdehnung und die Koordinaten der
 Auswahl im Schöndruck an. Miniaturen, Lineale und Durchsicht ändern die PDF
 und die gespeicherten Vorlagen nicht.
+
+## Phase 6.12 – Druckmarken und Bogenbeschriftung
+
+Unter „Druckmarken und Bogenbeschriftung“ bis zu 40 Elemente pro Satz anlegen.
+X und Y in Millimetern beziehen sich auf die linke untere Ecke des Elements
+auf dem Bogen. Größen sind Schriftgrad in mm, Feldkantenlänge, Kreuzdurchmesser
+oder Linienlänge. Die vier Drehwinkel laufen im Uhrzeigersinn. Vorlagen
+(PrintPilot-Markensatz.json) speichern Geometrie, Art und Komponentenfilter.
+Sie enthalten keine Auftragsdaten. Beschriftungen im PDF und das Prüfprotokoll
+enthalten die angegebenen Daten.
+
+Beschriftung in 100 % K mit Auftragsnummer, Kunde, Papier, Grammatur,
+Auflage, Bogennummer, Formnummer und Seite. Bogen zählt die Druckbogenpaare,
+Form die einzelnen Ausgabeseiten. Die Auflagenangabe auf dem Etikett ändert
+keine Mengenberechnung. Eigene Grammatur für Umschlag und Inhalt.
+Schrift als Vektorpfade über fontTools und eine lokale TrueType-Datei.
+Standardpfade für DejaVu Sans bzw. Arial oder PRINTPILOT_MARK_FONT setzen.
+Die PDF-Vorschau zeigt die tatsächlichen Pfade, die Layoutansicht ist schematisch.
+
+Digitalstreifen mit CMYK-Volltönen und 50-Prozent-Feldern. Offsetstreifen
+zusätzlich mit Sekundärfarben, Papierweiß und 20-/70-Prozent-Feldern.
+Eigene DeviceCMYK-Prüffelder, kein zertifizierter Medienkeil oder Messstandard.
+Greiferpfeil zeigt bei 0° nach unten, das Anlagedreieck hat bei 0° den
+rechten Winkel links unten. Beide sind manuell platzierbare Kennzeichnungen.
+
+Schnitt-, Falz- und Passermarken folgen der Wendung und dem Registerversatz.
+Bei gemeinsamer Form stattdessen automatische symmetrische Marken verwenden.
+Beschriftung, Farbfelder und Anlagezeichen bleiben an der eingestellten
+Position pro Bogenseite. Die Prüfung umfasst Druckbereich, reservierte
+Beschnittflächen und andere Marken. Das Layout wird bei Kollisionen abgelehnt.
+Der Markensatz reserviert keinen Platz in der Nutzenoptimierung. Bei Bedarf
+Nutzenzahl oder Anordnung ändern. Die Markensätze sind separat von den
+Vorlagen des manuellen Editors speicherbar.

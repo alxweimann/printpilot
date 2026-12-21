@@ -139,6 +139,10 @@ def side_record(g,placements,marks,side,other=None):
     return {'side':side,**source_record(g),'sources':[source_record(g)]+([source_record(other)] if other else []),'placements':placements,'marks':marks}
 
 def make_plan(source,options,*,allow_blank=False,inspection=None):
+    if isinstance(options,dict) and "press" in options:
+        from press_marks import decorate
+        base=dict(options);raw=base.pop("press")
+        return decorate(make_plan(source,base,allow_blank=allow_blank,inspection=inspection),raw)
     if isinstance(options,dict) and options.get("mode")=="cut_stack":
         from cutstack import make_plan as cutstack_plan
         return cutstack_plan(source,options)
@@ -232,7 +236,8 @@ def commands(plan,side=None):
         if 'output_clip_mm' in p:
             x,y,r,t=map(mm_to_pt,p['output_clip_mm']);clip=(' '.join(fmt(v) for v in (x,y,r-x,t-y))+' re W n\n').encode()
         result.append(b'q\n'+clip+(' '.join(fmt(v) for v in p['matrix'])+' cm\n'+resource_name(plan,side,p['page'])+' Do\nQ\n').encode())
-    return b''.join(result)+mark_commands(side['marks'],plan['options']['marks'])
+    from press_marks import commands as press_commands
+    return b''.join(result)+mark_commands(side['marks'],plan['options']['marks'])+press_commands(side)
 
 def requires_registration(plan,side):
     return any(m['kind']=='registration' or plan['options']['marks']['crop_color']=='registration' for m in side['marks']['segments'])

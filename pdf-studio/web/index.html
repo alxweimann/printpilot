@@ -129,6 +129,16 @@
 <div class="dimensions"><button id="manualSave" type="button" class="button">Vorlage speichern</button><label class="button icc-upload">Vorlage laden<input id="manualLoad" type="file" accept=".json,application/json"></label></div><p id="manualTemplateStatus" class="small muted">JSON enthält nur Bogenmaße, Nutzen und Seitennummern, keine PDF-Daten.</p>
 <p class="small muted">Koordinaten beziehen sich auf die untere linke Endformatkante. Widerdruck wird passend zur Wendung gespiegelt. Kein automatisches Skalieren.</p>
 </div>
+<details id="pressFields"><summary>Druckmarken und Bogenbeschriftung</summary>
+<label class="approval"><input type="checkbox" id="pressEnabled"> Markensatz verwenden</label>
+<div class="dimensions"><label>Auftragsnummer<input id="pressJob" maxlength="70"></label><label>Kunde<input id="pressCustomer" maxlength="70"></label></div>
+<label>Papier (falls an der Komponente leer)<input id="pressStock" maxlength="70"></label>
+<div class="dimensions"><label>Inhalt (g/m²)<input id="pressGsm" type="number" min="1" max="2000" step="1"></label><label>Umschlag (g/m²)<input id="pressCoverGsm" type="number" min="1" max="2000" step="1"></label></div><div><label>Auflage für Beschriftung<input id="pressQuantity" type="number" min="1" max="10000000" step="1"></label></div>
+<p class="small muted">X und Y in mm ab der linken unteren Bogenecke. Für Marken freien Platz innerhalb des Druckbereichs lassen. Beschriftung und Farbstreifen stehen auf beiden Seiten an gleicher Position. Schnitt-, Falz- und Passermarken folgen der Wendung.</p>
+<label>Markenart<select id="pressKind"></select></label><button class="button wide" type="button" id="pressAdd">Marke hinzufügen</button>
+<div id="pressList"></div>
+<div class="dimensions"><button type="button" class="button" id="pressSave">Satz speichern</button><label class="button icc-upload">Satz laden<input id="pressLoad" type="file" accept=".json,application/json"></label></div>
+<p id="pressStatus" role="status" class="small muted">Vorlagen enthalten nur Marken und Positionen. CMYK-Streifen sind eigene Prüffelder ohne Normzertifizierung.</p></details>
 <button id="imposePlan" class="button wide" disabled>Bogen berechnen</button><div id="imposeSummary" class="results"></div>
 <div id="imposeLayoutWrap" hidden><label id="imposeSideWrap" hidden>Bogenseite<select id="imposeSide"><option value="1">Schöndruck</option><option value="2">Widerdruck</option></select></label><canvas id="imposeLayout" width="640" height="460" aria-label="Bogenplan mit Trim- und Beschnittkanten"></canvas><div id="imposeFormStats" class="small muted" hidden></div><p id="imposeLayoutNote" class="small muted">Pastellflächen: Beschnitt · dunkle Linien: Endformat.</p></div>
 <button id="imposePreview" class="button wide" disabled>PDF-Bogenvorschau</button><div id="imposePreviewWrap" hidden><img id="imposePreviewImage" alt="Gerenderter Druckbogen"><a id="imposePreviewOpen" target="_blank" rel="noopener">Vorschau vergrößern</a></div>

@@ -51,7 +51,7 @@ class ServiceTests(unittest.TestCase):
         return self.request('POST', path, self.pdf if body is None else body, {'Content-Type':'application/pdf'})
 
     def test_assets(self):
-        for path in ('/', '/app.js', '/style.css', '/overlay.mjs', '/color_ui.mjs', '/bleed_ui.mjs','/impose_ui.mjs','/manual_ui.mjs'):
+        for path in ('/', '/app.js', '/style.css', '/overlay.mjs', '/color_ui.mjs', '/bleed_ui.mjs','/impose_ui.mjs','/manual_ui.mjs','/press_ui.mjs'):
             status, body, headers = self.request('GET', path)
             self.assertEqual(status, 200)
             self.assertTrue(body)
@@ -237,6 +237,19 @@ class ServiceTests(unittest.TestCase):
         for q in ('0','1,1','1,2,3,4,5,6,7','bad'):
             self.assertEqual(self.post('/api/thumbnails?pages='+q)[0],400)
         self.assertEqual(self.post('/api/thumbnails?pages=3')[0],422)
+
+    def test_press_marks_worker_export(self):
+        opts={'mode':'manual','sheet_mm':[300,200],'margins_mm':[5]*4,'bleed_mm':0,'gap_mm':[0,0],'duplex':False,'slots':[{'page':1,'xy_mm':[50,40],'rotation':0}],'press':{'job':'D-26','customer':'Müller','items':[{'kind':'label','xy_mm':[10,10]},{'kind':'offset','xy_mm':[10,22]}]}}
+        req={'source':hashlib.sha256(self.pdf).hexdigest(),'options':opts}
+        def call(stage):
+            data=json.dumps(req,ensure_ascii=False).encode()
+            return self.request('POST','/api/impose-'+stage,len(data).to_bytes(4,'big')+data+self.pdf,{'Content-Type':'application/x-printpilot-impose'})
+        status,body,_=call('plan');self.assertEqual(status,200,body[:300])
+        req.update(token=json.loads(body)['token'],approve=True)
+        status,body,_=call('apply');self.assertEqual(status,200,body[:300])
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            self.assertIn('Müller',json.loads(z.read('impose-report.json'))['plan']['sides'][0]['press_items'][0]['text'])
+            self.assertIn(b'0 1 1 0 k',PdfReader(io.BytesIO(z.read('imposed.pdf'))).pages[0].get_contents().get_data())
 
     def test_inspection(self):
         status, body, _ = self.post('/api/inspect?width=210&height=297')

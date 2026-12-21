@@ -940,3 +940,34 @@ Beschnittflächen und andere Marken. Das Layout wird bei Kollisionen abgelehnt.
 Der Markensatz reserviert keinen Platz in der Nutzenoptimierung. Bei Bedarf
 Nutzenzahl oder Anordnung ändern. Die Markensätze sind separat von den
 Vorlagen des manuellen Editors speicherbar.
+
+## Phase 6.13 – Maschinenprofile und Produktionsvorlagen
+
+Unter „Ausschießen → Maschinen und Produktionsvorlagen“ ein Profil wählen
+und mit „Profil übernehmen“ anwenden. Zwei Iridesse-Beispiele, Versant und
+Offset dienen als Ausgangspunkt. Alle Beispielwerte sind frei gewählte
+Testwerte, keine Herstellerangaben oder gemessenen Registerkorrekturen.
+
+Bogenbreite und -höhe, vier Ränder einschließlich Greiferrand unten,
+Wendung, Widerdruckversatz X/Y, Papierlaufrichtung, Beschnitt, Abstände,
+automatische Schneide- und Passermarken sowie die aktivierten Zusatzmarken
+bilden eine Vorlage. Ein Profil ohne Zusatzmarken deaktiviert den bisherigen
+Markensatz. Das Verfahren, Druckart, Seiten, Auflagen und Auftragsdaten
+werden separat eingestellt. Ein eigener Umschlag behält seine eigenen
+Format- und Randeinstellungen. Bei einseitigem Druck wird kein Versatz
+angewendet. Gemeinsame Formen benötigen einen Versatz von null.
+
+Aktuelle Einstellungen unter einem neuen Namen speichern oder ein eigenes
+Profil auswählen und aktualisieren. Die vier Startbeispiele bleiben erhalten.
+Bis zu 100 eigene Vorlagen werden im lokalen Browserspeicher für dieselbe
+Adresse und denselben Port gespeichert. Für Sicherung und Gerätewechsel
+die Bibliothek als JSON exportieren. Der Import ergänzt die Bibliothek,
+vergibt bei Namenskonflikten neue Namen und setzt die Prüfkennzeichnung
+zurück. Die Vorlagen enthalten weder PDF-Inhalte noch die Auftragsfelder
+der Beschriftung.
+
+„An der Maschine geprüft“ ist eine manuelle Angabe zum gespeicherten
+Profil. Bei abweichenden Einstellungen wird der Plan als geändert und
+ungeprüft protokolliert. Das Prüfprotokoll enthält Profilname, Prüfstatus und
+die effektiv verwendeten Planparameter. Eine automatische Druckfreigabe
+oder eine Übertragung an die Druckmaschine erfolgt nicht.

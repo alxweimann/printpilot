@@ -52,3 +52,15 @@ class PressTests(unittest.TestCase):
             self.assertEqual(len(side['press_items']),2 if cover else 1)
             self.assertIn('Karton | 250 g/m²' if cover else 'Natur | 100 g/m²',side['press_items'][0]['text'])
         b.execute(p)
+    def test_machine_audit_and_approval(self):
+        import json
+        machine={'name':'Iridesse 1 · Test','checked':False,'modified':True}
+        p=self.plan([mark('fold',10,20)],machine=machine,back_offset_mm=[1,0])
+        self.assertEqual(p['options']['machine'],machine)
+        self.assertFalse(p['production_approved'])
+        self.base.execute(p)
+        report=json.loads(self.base.audit.read_text())
+        self.assertEqual(report['plan']['options']['machine'],machine)
+        self.assertEqual(report['plan']['options']['back_offset_mm'],['1','0'])
+        with self.assertRaisesRegex(ValueError,'machine'):
+            self.plan([mark('fold',10,20)],machine={**machine,'checked':True})

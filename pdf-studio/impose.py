@@ -139,6 +139,17 @@ def side_record(g,placements,marks,side,other=None):
     return {'side':side,**source_record(g),'sources':[source_record(g)]+([source_record(other)] if other else []),'placements':placements,'marks':marks}
 
 def make_plan(source,options,*,allow_blank=False,inspection=None):
+    if isinstance(options,dict) and "machine" in options:
+        base=dict(options);machine=base.pop("machine")
+        if (not isinstance(machine,dict) or set(machine)!={'name','checked','modified'}
+            or not isinstance(machine['name'],str) or not machine['name'].strip()
+            or len(machine['name'])>80 or not machine['name'].isprintable()
+            or any(type(machine[k]) is not bool for k in ('checked','modified'))
+            or (machine['modified'] and machine['checked'])):
+            raise ValueError('invalid machine profile metadata')
+        plan=make_plan(source,base,allow_blank=allow_blank,inspection=inspection)
+        plan['options']['machine']=dict(machine)
+        return plan
     if isinstance(options,dict) and "press" in options:
         from press_marks import decorate
         base=dict(options);raw=base.pop("press")

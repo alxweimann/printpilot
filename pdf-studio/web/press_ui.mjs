@@ -73,7 +73,13 @@ export function pressEditor(reset){
   for(const id of ['pressJob','pressCustomer','pressQuantity','pressStock','pressGsm','pressCoverGsm'])$(id).value='';
   if(items.length)msg.textContent='Neue Datei. Auftragsdaten zurückgesetzt. Markensatz prüfen.';
  }
- return {controls,options,clearJob};
+ function getSet(){return $('pressEnabled').checked?template():null;}
+ function setSet(data){
+  items=data?structuredClone(validateSet(data)):[];
+  $('pressEnabled').checked=!!data;render();
+  msg.textContent=data?'Markensatz aus Maschinenprofil übernommen.':'Keine Zusatzmarken im Maschinenprofil.';
+ }
+ return {controls,options,clearJob,getSet,setSet};
 }
 export function drawPress(ctx,side,xy,scale){
  for(const item of side.press_items||[]){

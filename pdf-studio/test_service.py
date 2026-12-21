@@ -51,7 +51,7 @@ class ServiceTests(unittest.TestCase):
         return self.request('POST', path, self.pdf if body is None else body, {'Content-Type':'application/pdf'})
 
     def test_assets(self):
-        for path in ('/', '/app.js', '/style.css', '/overlay.mjs', '/color_ui.mjs', '/bleed_ui.mjs','/impose_ui.mjs','/manual_ui.mjs','/press_ui.mjs'):
+        for path in ('/', '/app.js', '/style.css', '/overlay.mjs', '/color_ui.mjs', '/bleed_ui.mjs','/impose_ui.mjs','/manual_ui.mjs','/press_ui.mjs','/machine_ui.mjs'):
             status, body, headers = self.request('GET', path)
             self.assertEqual(status, 200)
             self.assertTrue(body)

@@ -191,6 +191,20 @@ def main():
                 with tab.expect_download(timeout=90000) as tpl:
                     tab.locator('#manualSave').click()
                 assert tpl.value.suggested_filename.endswith('.json')
+                tab.locator('#machineFields summary').click()
+                tab.locator('#machineSelect').select_option('e0')
+                tab.locator('#machineApply').click()
+                expect(tab.locator('#imposeW')).to_have_value('450')
+                tab.locator('#imposeB').fill('13')
+                tab.locator('#machineName').fill('Testmaschine')
+                tab.locator('#machineSave').click()
+                expect(tab.locator('#machineActive')).to_contain_text('Testmaschine')
+                tab.locator('#imposeB').fill('9')
+                tab.locator('#machineApply').click()
+                expect(tab.locator('#imposeB')).to_have_value('13')
+                with tab.expect_download(timeout=20000) as machine_download:
+                    tab.locator('#machineExport').click()
+                assert machine_download.value.suggested_filename=='PrintPilot-Maschinenprofile.json'
                 if os.environ.get('VIEWER_SCREENSHOT'): tab.screenshot(path=os.environ['VIEWER_SCREENSHOT'])
                 assert not errors, errors
                 browser.close()

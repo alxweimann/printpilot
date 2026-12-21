@@ -221,6 +221,23 @@ class ServiceTests(unittest.TestCase):
         for data in (b'bad',b'xxxxxx',bytes(8)):
             self.assertEqual(self.request('POST','/api/impose-plan',data,headers)[0],400)
 
+    @unittest.skipUnless(shutil.which('pdftoppm'), 'Poppler missing')
+    def test_thumbnail_batch_and_source_revision(self):
+        import base64
+        from PIL import Image
+        status,body,_=self.post('/api/thumbnails?pages=2,1')
+        self.assertEqual(status,200,body[:200])
+        data=json.loads(body)
+        self.assertEqual(data['source'],hashlib.sha256(self.pdf).hexdigest())
+        self.assertEqual(set(data['images']),{'1','2'})
+        for value in data['images'].values():
+            with Image.open(io.BytesIO(base64.b64decode(value))) as im:
+                self.assertEqual(im.format,'PNG')
+                self.assertEqual(max(im.size),384)
+        for q in ('0','1,1','1,2,3,4,5,6,7','bad'):
+            self.assertEqual(self.post('/api/thumbnails?pages='+q)[0],400)
+        self.assertEqual(self.post('/api/thumbnails?pages=3')[0],422)
+
     def test_inspection(self):
         status, body, _ = self.post('/api/inspect?width=210&height=297')
         self.assertEqual(status, 200)

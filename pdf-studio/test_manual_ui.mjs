@@ -86,3 +86,28 @@ test('snap to vertical guide, preserve relative multi-selection and zoom scale',
  el('manualSnap').checked=true;c.events.pointerdown(ev(20));c.events.pointermove(ev(44.5));c.events.pointerup();
  assert.deepEqual(editor.options().slots.map(s=>s.xy_mm[0]),[34,124]);
 });
+import {trimPixels,registerBox} from './web/manual_ui.mjs';
+test('asymmetric TrimBox on offset MediaBox follows PDF rotation',()=>{
+ const boxes={MediaBox:{coordinates_pdf:[10,20,110,220]},TrimBox:{coordinates_pdf:[20,60,90,160]}};
+ for(const [rotation,expected] of [[0,[10,60,70,100]],[90,[20,20,50,140]],[180,[20,40,70,100]],[270,[30,40,50,140]]]){
+  assert.deepEqual(trimPixels({boxes,rotation},100,200).map(Math.round),expected);
+ }
+});
+test('register through-view preserves physical register offset on each turn',()=>{
+ assert.deepEqual(registerBox([153,18,80,60],[250,200],'left_right'),[17,18,80,60]);
+ assert.deepEqual(registerBox([23,118,80,60],[250,200],'top_bottom'),[23,22,80,60]);
+});
+test('thumbnail drop creates slot and assigns reverse page with undo',()=>{
+ const {el,editor}=mock();editor.refresh(false);const c=el('manualCanvas');
+ const drop=n=>c.events.drop({clientX:320,clientY:230,preventDefault(){},dataTransfer:{getData:()=>String(n)}});
+ drop(1);assert.deepEqual(editor.options().slots[0].xy_mm,[85,70]);
+ set(el,'manualFace','back');drop(2);assert.equal(editor.options().slots[0].back_page,2);
+ el('manualUndo').click();assert.equal(editor.options().slots[0].back_page,null);
+});
+test('drag from ruler creates a non-printing guide in millimetres',()=>{
+ const {el,editor}=mock();el('manualRulers').checked=true;editor.refresh(false);add(el,10,10);
+ const c=el('manualCanvas'),ev=x=>({pointerId:1,clientX:x,clientY:230,preventDefault(){}});
+ c.events.pointerdown(ev(60));c.events.pointermove(ev(320));c.events.pointerup(ev(320));
+ assert.deepEqual(editor.options().guides,[{kind:'fold',print:false,line_mm:[125,0,125,200]}]);
+ el('manualUndo').click();assert.equal(editor.options().guides.length,0);
+});

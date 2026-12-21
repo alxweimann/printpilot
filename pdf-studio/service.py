@@ -1,5 +1,6 @@
 """Local development PDF service. Not a network-facing production service."""
 import argparse
+import base64
 import hashlib
 import os
 import zipfile
@@ -44,7 +45,7 @@ def run_inspection(path, target=None, profile=None, settings=None, tolerance="0.
         raise WorkError('Ungültiger Prüfbericht.') from exc
 
 
-def render_page(path, report, page_number, directory):
+def render_page(path, report, page_number, directory, pixels=1600):
     if not 1 <= page_number <= report['page_count']:
         raise WorkError('Ungültige Seitennummer.')
     if 'boxes' not in report['pages'][page_number - 1]:
@@ -52,9 +53,9 @@ def render_page(path, report, page_number, directory):
     executable = shutil.which('pdftoppm')
     if executable is None:
         raise WorkError('Poppler (pdftoppm) ist nicht installiert.')
-    prefix = directory / 'preview'
+    prefix = directory / ('preview-'+str(page_number))
     result = subprocess.run([executable, '-f', str(page_number), '-l', str(page_number),
-                             '-singlefile', '-scale-to', '1600', '-png', '-hide-annotations',
+                             '-singlefile', '-scale-to', str(pixels), '-png', '-hide-annotations',
                              str(path), str(prefix)], capture_output=True, timeout=30)
     png = prefix.with_suffix('.png')
     if result.returncode or not png.is_file() or png.stat().st_size > 16 * 1024 * 1024:
@@ -157,7 +158,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.do_pdf_transform(parsed)
         if parsed.path in ('/api/icc/import','/api/color/convert'):
             return self.do_color_post(parsed.path)
-        if parsed.path not in ('/api/inspect', '/api/preview', '/api/edit-plan', '/api/edit'):
+        if parsed.path not in ('/api/inspect', '/api/preview', '/api/thumbnails', '/api/edit-plan', '/api/edit'):
             return self.error(404, 'Nicht gefunden.')
         if self.headers.get('Content-Type') != 'application/pdf' or self.headers.get('Transfer-Encoding'):
             return self.error(415, 'PDF als application/pdf erforderlich.')
@@ -215,6 +216,12 @@ class Handler(BaseHTTPRequestHandler):
                 target = [params[k][0] for k in ('width', 'height')] if params else None
                 if target and any(not Decimal('0.01') <= Decimal(v) <= Decimal('100000') for v in target):
                     raise ValueError()
+            elif parsed.path=='/api/thumbnails':
+                if set(params)!={'pages'}:raise ValueError()
+                pages=[int(n) for n in params['pages'][0].split(',')]
+                if not 1<=len(pages)<=6 or len(set(pages))!=len(pages) or min(pages)<1:raise ValueError()
+                target=profile=settings=None
+                tolerance='0.25'
             else:
                 if set(params) != {'page'}:
                     raise ValueError()
@@ -252,6 +259,13 @@ class Handler(BaseHTTPRequestHandler):
                 report = run_inspection(path, target, profile, settings, tolerance)
                 if parsed.path == '/api/inspect':
                     self.respond(200, json.dumps(report).encode(), 'application/json; charset=utf-8')
+                elif parsed.path=='/api/thumbnails':
+                    if max(pages)>report['page_count']:raise WorkError('Ungültige Seitennummer.')
+                    images={}
+                    for n in pages:
+                        if 'boxes' in report['pages'][n-1]:
+                            images[n]=base64.b64encode(render_page(path,report,n,directory,384)).decode('ascii')
+                    self.respond(200,json.dumps({'source':report['source_sha256'],'images':images}).encode(),'application/json')
                 else:
                     self.respond(200, render_page(path, report, page, directory), 'image/png')
         except subprocess.TimeoutExpired:

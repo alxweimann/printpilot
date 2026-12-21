@@ -886,3 +886,24 @@ Einrasten berücksichtigt Hilfslinien, Bogenmitte, Ränder, Nutzenkanten
 und Abstände inklusive Beschnitt. Alt unterdrückt es während des Ziehens.
 Die Ansicht bietet 100–400 % Zoom, Verschieben und einen vergrößerten
 Arbeitsbereich. Ansichtseinstellungen verändern die PDF-Ausgabe nicht.
+
+## Phase 6.11 – Motivvorschau und Registerkontrolle
+
+Der manuelle Editor lädt bis zu sechs Seiten pro Anfrage vom lokalen PDF-Dienst.
+Die Miniaturen zeigen das gerenderte Endformat einschließlich PDF-Seitendrehung.
+Auf eine freie Stelle im Schöndruck ziehen oder erst die Miniatur und dann den
+Bogen antippen. Auf vorhandenen Nutzen wird die Quellseite der angezeigten
+Bogenseite ersetzt. Im Widerdruck bleiben die Positionen an den Schöndruck gekoppelt.
+
+Die Registeransicht zeigt die zurückgespiegelte Rückseite im Schöndruck.
+Die pink gestrichelte Kontur markiert das rückseitige Endformat einschließlich
+des eingestellten Versatzes. Die Deckkraft ist von 0 bis 100 Prozent einstellbar.
+Das ist eine geometrische Bildschirmhilfe mit reduzierter Auflösung (bis 256 px
+pro Motiv). Für die Kontrolle des Beschnitts die gerenderte Bogenvorschau verwenden.
+Die Registeransicht ersetzt weder Farbproof noch Maschinenkontrolle.
+
+Aus dem linken Lineal lassen sich vertikale und aus dem unteren horizontale
+Hilfslinien ziehen. Sie sind zunächst ungedruckt und wirken bei aktivem Einrasten
+als Fanglinien. Die Maßanzeige gibt die Ausdehnung und die Koordinaten der
+Auswahl im Schöndruck an. Miniaturen, Lineale und Durchsicht ändern die PDF
+und die gespeicherten Vorlagen nicht.

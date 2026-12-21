@@ -971,3 +971,35 @@ Profil. Bei abweichenden Einstellungen wird der Plan als geändert und
 ungeprüft protokolliert. Das Prüfprotokoll enthält Profilname, Prüfstatus und
 die effektiv verwendeten Planparameter. Eine automatische Druckfreigabe
 oder eine Übertragung an die Druckmaschine erfolgt nicht.
+
+## 7.1 · Objekte und Druckfarben
+
+Nach Öffnen und Prüfung einer PDF im Seitenbereich **Objekte & Druckfarben** öffnen.
+**Objekte im Dokument prüfen** listet auf der aktuellen Seite direkt gezeichnete
+Pfade und Textausgaben nach Operatornummer, Fläche und Kontur auf. Die Auswahl
+erfolgt in der Liste. Für gleiche Gerätefarbwerte oder alle Tonwerte einer
+benannten Sonderfarbe kann der Bereich auf Seite oder Dokument erweitert werden.
+Bei Überdrucken bleibt der vorhandene Überdruckmodus OPM erhalten.
+
+- CMYK-Ziele sind manuelle Prozentwerte. Für Separation wird der Vollton mit
+  dem Rasterwert multipliziert. Diese lineare Zuordnung wertet keine
+  Tintentransformationsfunktion aus. Für ICC-Konvertierungen das Farbmanagement nutzen.
+- Zwei benannte Separation-Farben lassen sich bei gleichem Rasterwert auf eine
+  Zielplatte legen. Die Zieldefinition muss auf jeder betroffenen Seite bereits
+  direkt verwendet sein. Unbenutzte Ressourcen können als leere Platten verbleiben.
+- Profile korrigieren gleichmäßig skalierte Konturen unter der eingestellten
+  Mindeststärke (Vorgabe 0,25 pt), überdruckendes Geräteweiß oder beides.
+  Verzerrte Konturen, Textstrichstärken, DeviceN, komplexe Clippfade, Verläufe,
+  eingebettete Formulare und Bilder werden nicht automatisch korrigiert.
+- Vor der Freigabe den Umfang und die ausgelassenen Inhalte prüfen. Der Server
+  erstellt den Plan erneut, prüft Dateihash und Freigabetoken und liefert
+  corrected.pdf und color-report.json in einer ZIP-Datei. Die Originaldatei
+  bleibt erhalten. Bei PDF/X die Hinweise zur Arbeitskopie beachten.
+
+Die optionale Vorschau benötigt eine aktuelle Ghostscript-Installation mit
+dem Kommando gs und dem Gerät tiffsep. Die Simulation zeigt das Original
+ohne Annotationen, eingepasst in 1000 × 1000 Pixel. Sie summiert die gerenderten
+Prozess- und Sonderfarbplatten inklusive technischer Farben. Rot markiert Werte
+oberhalb der gewählten Grenze (Vorgabe 300 %). Kleine Flächen können bei der
+Rasterung verloren gehen. Die Werte hängen von Ghostscripts Farbmanagement und
+verfügbaren Platten ab. Vor Produktion die Ausgabe am Ziel-RIP prüfen.

@@ -309,6 +309,31 @@ class ServiceTests(unittest.TestCase):
         status,body,_=self.request('POST','/api/color/convert',json.dumps(request).encode(),{'Content-Type':'application/json'});self.assertEqual(status,200,body);self.assertEqual(json.loads(body)['output_cmyk_percent'],[0,0,0,100])
         self.assertEqual(self.request('POST','/api/icc/import',b'bad',{'Content-Type':'application/octet-stream'})[0],422)
 
+    def test_object_api(self):
+        from pypdf.generic import DecodedStreamObject
+        writer=PdfWriter()
+        page=writer.add_blank_page(100,100)
+        content=DecodedStreamObject()
+        content.set_data(b'0 w 10 10 m 20 20 l S')
+        page[NameObject('/Contents')]=writer._add_object(content)
+        buf=io.BytesIO()
+        writer.write(buf)
+        data=buf.getvalue()
+        req=dict(source=hashlib.sha256(data).hexdigest(),mode='objects',options=dict(action='hair',scope='page',page=1))
+        def post(stage):
+            return self.post('/api/pdf-color-'+stage+'?'+urlencode({'request':json.dumps(req)}),data)
+        self.assertEqual(self.request('GET','/object_ui.mjs')[0],200)
+        status,body,_=post('plan')
+        self.assertEqual(status,200,body[:300])
+        req.update(token=json.loads(body)['token'],approve=True)
+        req['options']['minimum']=1
+        self.assertEqual(post('apply')[0],422)
+        del req['options']['minimum']
+        status,body,_=post('apply')
+        self.assertEqual(status,200,body[:300])
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            self.assertEqual(json.loads(z.read('color-report.json'))['plan']['actions'][0]['width'],0.25)
+
     def test_pdf_color_plan_and_approved_download(self):
         from pypdf.generic import NameObject as N, DictionaryObject as Dict, DecodedStreamObject as Stream
         writer=PdfWriter();page=writer.add_blank_page(200,300);font=Dict({N('/Type'):N('/Font'),N('/Subtype'):N('/Type1'),N('/BaseFont'):N('/Helvetica')});page[N('/Resources')]=Dict({N('/Font'):Dict({N('/F1'):writer._add_object(font)})});content=Stream();content.set_data(b'0.5 0.5 0.5 1 k BT /F1 12 Tf (Hi) Tj ET');page[N('/Contents')]=writer._add_object(content);buffer=io.BytesIO();writer.write(buffer);data=buffer.getvalue()

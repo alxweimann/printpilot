@@ -39,3 +39,10 @@ details{margin:0 0 16px}summary{cursor:pointer;color:var(--accent);font-size:13p
 #manualThumbs button[aria-pressed=true]{border-color:var(--accent);background:#414b70}
 #manualMeasure{font-variant-numeric:tabular-nums;color:var(--accent)}
 #manualAlpha{width:100%}
+
+#objControls{display:grid;gap:10px;border:none;padding:12px 0;min-width:0;grid-template-columns:minmax(0,1fr);font-size:13px}
+#objControls select,#objControls input[type=number],#objImage{display:block;width:100%;margin-top:5px}
+#objControls select{padding:7px}
+#objImage{border-radius:5px;cursor:zoom-in}
+#objSummary,#objInventory,#objInfo,#objStatus{white-space:pre-line;overflow-wrap:anywhere;line-height:1.55;max-height:210px;overflow:auto}
+#objControls strong,#objPeak{color:var(--accent)}

@@ -90,12 +90,23 @@
 <label class="approval"><input id="imposeWorkingCopy" type="checkbox"> Nicht zertifizierte Arbeitskopie erlauben (PDF/X-Deklarationen und betroffene XMP-Daten entfernen).</label>
 <div id="imposeManualFields" hidden>
 <label>Editoransicht<select id="manualFace"><option value="front">Schöndruck · bearbeiten</option><option value="back">Widerdruck · Vorschau</option></select></label>
-<canvas id="manualCanvas" width="640" height="460" aria-label="Interaktiver Ausschießeditor, Nutzen per Touch oder Maus verschieben"></canvas>
+<div class="dimensions"><button type="button" id="manualExpand">Vergrößern</button><select id="manualZoom" aria-label="Zoom"><option value="1">100 %</option><option value="1.5">150 %</option><option value="2">200 %</option><option value="3">300 %</option><option value="4">400 %</option></select></div>
+<label class="approval"><input type="checkbox" id="manualPan"> Ansicht verschieben</label>
+<div id="manualViewport"><canvas id="manualCanvas" width="640" height="460" aria-label="Interaktiver Ausschießeditor, Nutzen per Touch oder Maus verschieben"></canvas></div>
+<div class="dimensions"><label class="approval"><input id="manualMulti" type="checkbox"> Mehrfachauswahl</label><label class="approval"><input id="manualSnap" type="checkbox" checked> Einrasten</label></div>
+<div class="gang-title"><span id="manualCount"></span><button type="button" id="manualAll">Alle auswählen</button></div>
+<div class="dimensions"><button type="button" id="manualGroup">Gruppieren</button><button type="button" id="manualUngroup">Gruppe lösen</button></div>
+<div class="dimensions"><select id="manualAction" aria-label="Auswahl anordnen">
+<option value="sheet">Bogenmitte</option><option value="sheetX">Bogenmitte horizontal</option><option value="sheetY">Bogenmitte vertikal</option>
+<option value="minX">Links bündig</option><option value="midX">Mittig horizontal</option><option value="maxX">Rechts bündig</option>
+<option value="maxY">Oben bündig</option><option value="midY">Mittig vertikal</option><option value="minY">Unten bündig</option>
+<option value="spaceX">Horizontal verteilen</option><option value="spaceY">Vertikal verteilen</option></select><button id="manualArrange" type="button">Anwenden</button></div>
+<p class="small muted" role="status" id="manualMessage"></p>
 <div class="dimensions"><button type="button" class="button" id="manualUndo" disabled>Rückgängig</button><button type="button" class="button" id="manualRedo" disabled>Wiederholen</button></div>
 <p id="manualHint" class="small muted"></p>
 <div class="dimensions"><button id="manualAdd" type="button" class="button">Nutzen hinzufügen</button><button id="manualDuplicate" type="button" class="button">Duplizieren</button></div>
 <div id="manualSelected" hidden><div class="gang-title"><strong id="manualSlotLabel"></strong><button id="manualRemove" type="button">Entfernen</button></div>
-<label>Quellseite Schön (leer = unbedruckt)<input id="manualPage" type="number" min="1" step="1"></label>
+<div id="manualSingle"><label>Quellseite Schön (leer = unbedruckt)<input id="manualPage" type="number" min="1" step="1"></label>
 <div class="dimensions"><label>X ab links (mm)<input id="manualX" type="number" min="0" max="2000" step="0.01" required></label><label>Y ab unten (mm)<input id="manualY" type="number" min="0" max="2000" step="0.01" required></label></div>
 <label>Drehung<select id="manualRot"><option>0</option><option>90</option><option>180</option><option>270</option></select></label>
 <div id="manualBackFields"><label>Quellseite Wider (leer = unbedruckt)<input id="manualBack" type="number" min="1" step="1"></label><label>Zusätzliche Widerdruckdrehung<select id="manualBackRot"><option>0</option><option>90</option><option>180</option><option>270</option></select></label></div>
@@ -104,7 +115,7 @@
 <p class="small muted">Der gewählte Nutzen zählt mit. Das Raster wächst nach rechts und oben. Die Abstände X/Y gelten zwischen den Beschnittkanten.</p>
 <button type="button" id="manualGrid" class="button wide">Raster anlegen</button><p class="small muted" role="status" id="manualGridStatus"></p></details>
 <label>Nutzenlaufrichtung<select id="manualGrain"><option value="any">Beliebig</option><option value="width">Parallel Breite</option><option value="height">Parallel Höhe</option></select></label>
-</div>
+</div></div>
 <details><summary>Falz- und Schneidelinien</summary>
 <label>Art<select id="manualGuideKind"><option value="fold">Falzlinie</option><option value="crop">Schneidelinie</option></select></label>
 <div class="bleed-fields"><label>X1 (mm)<input id="manualGuideX" type="number" min="0" max="2000" step="0.01" value="10" required></label><label>Y1 (mm)<input id="manualGuideY" type="number" min="0" max="2000" step="0.01" value="10" required></label><label>X2 (mm)<input id="manualGuideR" type="number" min="0" max="2000" step="0.01" value="10" required></label><label>Y2 (mm)<input id="manualGuideT" type="number" min="0" max="2000" step="0.01" value="100" required></label></div>

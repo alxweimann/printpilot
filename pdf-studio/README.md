@@ -865,3 +865,24 @@ Für die Druckbogen-API überträgt der Editor vier Byte JSON-Länge (Big Endian
 die UTF-8-Anfrage (maximal 128 KiB) und die PDF als zusammenhängenden POST-Body
 mit dem Medientyp application/x-printpilot-impose. Die bisherige Abfrageform
 bleibt für bestehende Clients verfügbar.
+
+## Phase 6.10 – Ausrichten, Gruppen und Zoom
+
+Mit Umschalttaste oder „Mehrfachauswahl“ lassen sich einzelne Nutzen oder
+Gruppen zur Auswahl hinzufügen und entfernen. Zum gemeinsamen Ziehen die
+Mehrfachauswahl ausschalten und auf einem ausgewählten Nutzen beginnen.
+Ein Klick in eine freie Fläche hebt die Auswahl auf. Gruppen bleiben beim
+Speichern als JSON erhalten. Zum Bearbeiten einzelner Seiten die Gruppe lösen.
+
+Die Ausrichtung verwendet die Endformatkanten der Auswahl. Beim Verteilen
+bleiben die äußeren Kanten stehen. Der freie Platz zwischen mindestens drei
+Nutzen oder Gruppen wird gleichmäßig aufgeteilt. „Bogenmitte“ bezieht sich
+auf die physische Bogenmitte. Der Editor verwirft Anordnungen, die den
+Druckbereich auf einer Seite verlassen oder Mindestabstände verletzen.
+Manuelles Ziehen kann vorübergehend Konflikte erzeugen. Die verbindliche
+Geometrieprüfung erfolgt beim Berechnen des Bogens.
+
+Einrasten berücksichtigt Hilfslinien, Bogenmitte, Ränder, Nutzenkanten
+und Abstände inklusive Beschnitt. Alt unterdrückt es während des Ziehens.
+Die Ansicht bietet 100–400 % Zoom, Verschieben und einen vergrößerten
+Arbeitsbereich. Ansichtseinstellungen verändern die PDF-Ausgabe nicht.

@@ -58,3 +58,31 @@ test('drag with multiple pointer events is one undo step',()=>{
  c.events.pointerdown(ev(100));c.events.pointermove(ev(130));c.events.pointermove(ev(150));c.events.pointerup();
  assert.notEqual(editor.options().slots[0].xy_mm[0],8);el('manualUndo').click();assert.deepEqual(editor.options().slots[0].xy_mm,[8,8]);
 });
+function set(el,id,value){el(id).value=String(value);el(id).onchange();}
+function add(el,x,y,r=0){el('manualAdd').click();set(el,'manualX',x);set(el,'manualY',y);set(el,'manualRot',r);}
+function arrange(el,action){el('manualAction').value=action;el('manualArrange').click();}
+test('distribute rotated slots by equal free space and reject collisions',()=>{
+ const {el,editor}=mock();editor.refresh(false);el('imposeW').value='350';
+ add(el,10,12);add(el,105,24,90);add(el,250,10);el('manualAll').click();
+ arrange(el,'spaceX');assert.deepEqual(editor.options().slots[1].xy_mm,[140,24]);
+ arrange(el,'maxY');assert.deepEqual(editor.options().slots.map(s=>s.xy_mm[1]),[44,24,44]);
+ const before=editor.options();arrange(el,'minX');assert.deepEqual(editor.options(),before);assert.match(el('manualMessage').textContent,/verworfen/);
+ el('manualUndo').click();assert.equal(editor.options().slots[0].xy_mm[1],12);
+});
+test('groups translate as a unit and never enter the PDF API',()=>{
+ const {el,editor}=mock();editor.refresh(false);
+ add(el,10,10);add(el,100,10);el('manualAll').click();el('manualGroup').click();
+ arrange(el,'sheet');assert.deepEqual(editor.options().slots.map(s=>s.xy_mm),[[40,70],[130,70]]);
+ assert.equal('group' in editor.options().slots[0],false);el('manualUndo').click();assert.equal(editor.options().slots[0].xy_mm[0],10);
+ el('manualUngroup').click();assert.equal(el('manualGroup').disabled,false);
+ el('manualRemove').click();assert.throws(()=>editor.options());el('manualUndo').click();assert.equal(editor.options().slots.length,2);
+});
+test('snap to vertical guide, preserve relative multi-selection and zoom scale',()=>{
+ const {el,editor}=mock();editor.refresh(false);add(el,10,10);add(el,100,10);
+ el('manualGuideX').value=el('manualGuideR').value='34';el('manualGuideAdd').click();
+ const c=el('manualCanvas');c.style={};set(el,'manualZoom',2);assert.equal(c.width,1280);
+ const ev=(x,shiftKey=false)=>({clientX:47.5+2.24*x,clientY:395,pointerId:1,preventDefault(){},shiftKey});
+ c.events.pointerdown(ev(20,true));assert.equal(el('manualCount').textContent,'2 ausgewählt');
+ el('manualSnap').checked=true;c.events.pointerdown(ev(20));c.events.pointermove(ev(44.5));c.events.pointerup();
+ assert.deepEqual(editor.options().slots.map(s=>s.xy_mm[0]),[34,124]);
+});

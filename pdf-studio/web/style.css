@@ -23,3 +23,13 @@ details{margin:0 0 16px}summary{cursor:pointer;color:var(--accent);font-size:13p
 #imposeDetails [hidden]{display:none!important}
 
 #manualCanvas{display:block;width:100%;height:auto;border-radius:6px;touch-action:none;cursor:grab}#manualCanvas:active{cursor:grabbing}
+#manualViewport{overflow:auto;max-height:52vh;overscroll-behavior:contain}
+#manualViewport #manualCanvas{max-width:none}
+#imposeManualFields.expanded{position:fixed;inset:2vh 2vw;z-index:1000;overflow:auto;background:var(--panel);padding:16px;border:1px solid var(--line);border-radius:10px;box-shadow:0 0 0 100vmax #101219d9}
+#imposeManualFields .dimensions>*{min-width:0;flex:1}
+#imposeManualFields .dimensions button{padding-inline:6px}
+#manualMessage:empty{display:none}
+@media(min-width:850px){
+ #imposeManualFields.expanded{padding-left:calc(96vw - 340px)}
+ #imposeManualFields.expanded #manualViewport{position:fixed;left:calc(2vw + 16px);top:calc(2vh + 16px);width:calc(96vw - 380px);max-height:calc(96vh - 32px)}
+}

@@ -88,3 +88,41 @@ details{margin:0 0 16px}summary{cursor:pointer;color:var(--accent);font-size:13p
 #pcFields strong{padding-top:10px;border-top:1px solid var(--line)}
 #pcReport,#pcStatus{white-space:pre-line;overflow-wrap:anywhere;line-height:1.55;max-height:240px;overflow:auto}
 #pcImage{cursor:zoom-in}
+
+/* PDF Studio workflow */
+#inspector [data-panel][hidden],#tools[hidden],#preflight button[hidden]{display:none}
+#steps,#tools{display:flex;gap:4px;padding:4px;border-radius:9px;background:#171920}
+#steps button,#tools button,.pf-jump{border:0;background:transparent;color:#bec5d8;font:inherit;font-weight:600;cursor:pointer;border-radius:6px;padding:8px 12px}
+#steps button:hover:enabled,#tools button:hover,.pf-jump:hover{background:#333846;color:white}
+#steps button[aria-current],#tools button[aria-pressed=true]{background:#39415c;color:#e0e5ff}
+#steps button:disabled{opacity:.55;cursor:default}
+#counts:not(:empty){font-size:11px;color:#f6d5aa;margin-left:4px}
+#tools{display:grid;grid-template-columns:repeat(3,1fr);position:sticky;top:0;z-index:5;padding:10px;border-bottom:1px solid var(--line);border-radius:0}
+#tools button{padding:9px 3px;font-size:12px}
+#reportTitle{outline:none;margin:0 0 12px;font-size:16px}
+.pf-summary{display:flex;flex-wrap:wrap;gap:6px 12px;line-height:1.6}
+.pf-label{width:100%;color:var(--fg)}
+.pf-error{color:#ffaaaa}.pf-warning{color:#ffce90}.pf-info{color:#a7c7fd}
+.pf-row{background:#292c35;border-left-color:currentColor;overflow-wrap:anywhere;padding:10px 12px;margin:10px 0}
+.pf-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;font-size:12px}
+.pf-row>div:last-child{color:var(--fg)}
+.pf-jump{padding:3px 7px;background:#393e4b;color:#e0e5ff;text-decoration:underline}
+#preflight details{margin-top:16px}
+@media(min-width:801px){main{grid-template-columns:minmax(0,1fr) clamp(350px,24vw,420px)}}
+@media(max-width:1100px){
+ header{height:110px;flex-wrap:wrap;padding:6px 12px}
+ #steps{order:5;width:100%;justify-content:center}
+ #steps button{padding:7px 5px;font-size:12px}
+ main{height:calc(100dvh - 110px)}
+}
+@media(max-width:800px){
+ main{height:auto;display:block}
+ #inspector{display:block;min-height:65dvh;scroll-margin-top:110px;overflow:visible}
+ header{position:sticky;top:0;z-index:10}
+ #tools{top:110px}
+ .workspace{height:60dvh}
+ #canvas{scroll-margin-top:110px}
+ #steps{gap:1px}
+ .local,#counts{display:none}
+}
+@media(max-width:480px){header .brand .mark,header .brand strong{display:none}header .brand{gap:0}header .header-actions{gap:0}}

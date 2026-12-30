@@ -54,14 +54,14 @@ function markAt(x,y){
   marker.style.top=y*100+'%';
   marker.hidden=false;
 }
-document.addEventListener('studio-step',({detail})=>{
-  if(detail!=='edit'||!ui('Panel').open){
+document.addEventListener('studio-tool',({detail})=>{
+  if(detail!=='objects'||!ui('Panel').open){
     marker.hidden=true;
     closeCompare();
     ui('Tool').value='';
     cursor();
   }
-  hint(detail==='report'?'Objekt für Farbe, Größe oder Entfernen anklicken.':'Werkzeug wählen und im Motiv klicken.');
+  hint(!detail?'Objekt für Farbe, Größe oder Entfernen anklicken.':'Werkzeug wählen und im Motiv klicken.');
 });
 
 function resetPlan(){
@@ -351,7 +351,7 @@ ui('Compare').onclick=()=>{
 };
 function cursor(){
   const mode=ui('Panel').open?ui('Tool').value:'';
-  const report=document.querySelector('[data-step=report]').hasAttribute('aria-current');
+  const report=document.getElementById('dock').hidden;
   preview.style.cursor=mode||report?'crosshair':'';
   direct('Select').setAttribute('aria-pressed',String(mode==='select'));
   direct('Sample').setAttribute('aria-pressed',String(mode==='sample'));
@@ -363,7 +363,7 @@ ui('Tool').onchange=cursor;
 preview.addEventListener('click',event=>{
   const rect=preview.getBoundingClientRect();
   const x=(event.clientX-rect.left)/rect.width,y=(event.clientY-rect.top)/rect.height;
-  if(document.querySelector('[data-step=report]').hasAttribute('aria-current')&&!openSelection())return;
+  if(document.getElementById('dock').hidden&&!openSelection())return;
   const mode=ui('Tool').value;
   if(!mode||!ui('Panel').open||ui('Controls').disabled) return;
   if(mode==='sample'&&!ui('Mark').value){hint('Bitte zuerst das Objekt auswählen, dessen Farbe geändert werden soll.');return;}
@@ -429,6 +429,7 @@ preview.addEventListener('click',event=>{
 document.addEventListener('pdf-file-selected',({detail})=>{
   if(detail!==versions.current) versions.open(detail);
 });
+document.addEventListener('trim-copy',({detail})=>versions.add(detail));
 function openVersion(file){
   selectFile(file,currentPDF().page);
 }

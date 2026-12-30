@@ -44,3 +44,28 @@ class TestConnector(unittest.TestCase):
         writer.write(pdf)
         status, origin, data = self.call('POST','/api/inspect?profile=digital',pdf.getvalue())
         self.assertEqual((status,origin),(200,ORIGIN),data[:200])
+
+    def test_trim_copy_and_reinspect(self):
+        import json
+        from urllib.parse import urlencode
+        self.assertTrue(json.loads(self.call()[2])['trim'])
+        pdf=io.BytesIO()
+        writer=PdfWriter()
+        writer.add_blank_page(350,400)
+        writer.add_blank_page(400,500)
+        writer.write(pdf)
+        source=pdf.getvalue()
+        def inspect(data):
+            return json.loads(self.call('POST','/api/inspect?profile=offset',data)[2])
+        params={'options':json.dumps({'operation':'define_trim','page':0,'size_mm':['85','55']}),
+                'source':inspect(source)['source_sha256'],'profile':'offset'}
+        status,_,data=self.call('POST','/api/edit-plan?'+urlencode(params),source)
+        self.assertEqual(status,200,data[:200])
+        params.update(token=json.loads(data)['token'],copy='1',approve='1')
+        status,_,copy=self.call('POST','/api/edit?'+urlencode(params),source)
+        self.assertEqual(status,200,copy[:200])
+        self.assertTrue(copy.startswith(b'%PDF'))
+        report=inspect(copy)
+        self.assertFalse(any(f['code']=='TRIMBOX_MISSING' for f in report['preflight']['findings']))
+        for page in report['pages']:
+            self.assertEqual([round(float(v)) for v in page['boxes']['TrimBox']['size_mm']],[85,55])

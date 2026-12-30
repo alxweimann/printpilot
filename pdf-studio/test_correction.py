@@ -33,6 +33,25 @@ class CorrectionTests(unittest.TestCase):
         before=digest(self.source);result=apply_edit(self.source,plan,self.output,self.audit,approved=True)
         self.assertEqual(digest(self.source),before);self.assertEqual(digest(self.output),result['output_sha256']);self.assertTrue(result['verification']['geometry_verified']);self.assertFalse(result['production_approved']);self.assertEqual(json.loads(self.audit.read_text())['output_sha256'],result['output_sha256']);return result
 
+    def test_define_missing_trim(self):
+        w=PdfWriter()
+        w.add_blank_page(350,400)
+        w.add_blank_page(400,500)
+        w.write(self.source)
+        result=self.execute(make_edit_plan(self.source,'define_trim',page=1))
+        pages=result['after']['pages']
+        self.assertEqual(pages[0]['boxes']['TrimBox']['source'],'defined')
+        self.assertEqual(pages[0]['issues'],['BLEEDBOX_MISSING'])
+        self.assertIn('TRIMBOX_MISSING',pages[1]['issues'])
+
+    def test_center_rotated_trim(self):
+        self.fixture(rotated=True)
+        with self.assertRaises(ValueError): make_edit_plan(self.source,'define_trim',page=0,size_mm=[297,210])
+        result=self.execute(make_edit_plan(self.source,'define_trim',page=1,size_mm=[297,210]))
+        box=result['after']['pages'][0]['boxes']['TrimBox']
+        self.assertEqual([round(float(v)) for v in box['size_mm']],[297,210])
+        self.assertAlmostEqual(float(box['coordinates_pdf'][0]),float(mm_to_pt(3)),places=4)
+
     def test_normalize_trim_and_preserve_icc(self):
         self.fixture(icc=True);result=self.execute(make_edit_plan(self.source,'trim',target=(210,297)))
         self.assertAlmostEqual(float(result['after']['pages'][0]['boxes']['TrimBox']['size_mm'][0]),210,places=4)

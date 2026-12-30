@@ -12,7 +12,7 @@ export function remedy(f,report){
   switch(f.code){
     case 'BLEED_BOX_TOO_SMALL':
     case 'BLEEDBOX_MISSING': {
-      if(page?.boxes?.TrimBox?.source!=='defined')return ['Zuerst das Endformat in der Quelldatei festlegen. Danach mit Beschnitt exportieren und erneut prüfen.','Seitenrahmen ansehen','boxes'];
+      if(page?.boxes?.TrimBox?.source!=='defined')return ['Zuerst das Endformat festlegen, dann Beschnitt hinzufügen.','TrimBox definieren','define'];
       const mm=settings.bleed_mm;
       if(!(mm>0&&mm<=30))return ['Beschnittvorgabe und Motiv am Rand kontrollieren.','Beschnitt einstellen','bleed'];
       return ['Vorgabe '+mm.toLocaleString('de-DE')+' mm. Randmotiv prüfen. Der Vorschlag spiegelt die Ränder nur auf dieser Seite.','Vorher / Nachher ansehen','mirror'];
@@ -33,6 +33,9 @@ export function remedy(f,report){
     case 'LOW_IMAGE_RESOLUTION':
       return ['Höher aufgelöstes Original einsetzen oder das Bild kleiner platzieren. Hochrechnen erzeugt keine neuen Bilddetails.'];
     case 'TRIMBOX_MISSING':
+    case 'TRIMBOX_OUTSIDE_BLEEDBOX':
+    case 'TRIMBOX_OUTSIDE_CROPBOX':
+      return ['Sichtbereich übernehmen oder Endformat in Millimetern festlegen.','TrimBox definieren','define'];
     case 'FORMAT_OUTSIDE_TOLERANCE':
       return formatSuggested
         ? ['Endformat und Motiv vergleichen. Der Plan passt die TrimBox aller geeigneten Seiten an und skaliert das Motiv nicht.','Formatkorrektur planen','trim']
@@ -55,4 +58,16 @@ export function remedy(f,report){
         ? ['Seitenrahmen mit dem Endformat vergleichen und bei Bedarf aus dem Layout neu exportieren.','Seitenrahmen ansehen','boxes']
         : ['Mit der Druckvorgabe abgleichen und nach einer Änderung erneut prüfen.'];
   }
+}
+
+export function groupFindings(findings){
+  const groups=new Map();
+  for(const finding of findings){
+    const {severity,page,code,message,font,family,ppi}=finding;
+    const key=JSON.stringify([severity,page,code,message,font,family,ppi]);
+    if(groups.has(key))groups.get(key).occurrences++;
+    else groups.set(key,{...finding,occurrences:1});
+  }
+  const sorted=[...groups.values()].sort((a,b)=>lights[a.severity].rank-lights[b.severity].rank);
+  return sorted;
 }

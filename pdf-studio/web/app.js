@@ -1,4 +1,4 @@
-import {lights,remedy} from './preflight_help.mjs';
+import {lights,remedy,groupFindings} from './preflight_help.mjs';
 import {normalizedPoint} from './overlay.mjs';
 const $ = id => document.getElementById(id);
 const colors = {MediaBox:'#a5afc3',CropBox:'#a9a0ff',TrimBox:'#20a66b',BleedBox:'#e85c5c',ArtBox:'#db9e24'};
@@ -21,30 +21,32 @@ function loadProfile(reset=false){const name=$('profile').value;$('profileDetail
 function targetQuery(){const params=new URLSearchParams();if($('profile').value){params.set('profile',$('profile').value);params.set('settings',JSON.stringify(readSettings()));}if(!$('tolerance').checkValidity())throw Error('Bitte gültige Formattoleranz eingeben.');params.set('tolerance',$('tolerance').value);if($('preset').value){const w=$('width').value,h=$('height').value;if(!$('width').checkValidity()||!$('height').checkValidity()||!w||!h)throw Error('Bitte gültige positive Maße eingeben.');params.set('width',w);params.set('height',h);}return '?'+params;}
 $('profile').addEventListener('change',()=>loadProfile());$('saveProfile').addEventListener('click',()=>{try{localStorage.setItem('printpilot-profile-v1:'+$('profile').value,JSON.stringify(readSettings()));$('settingsStatus').textContent='Profil lokal in diesem Browser gespeichert.';}catch(e){$('settingsStatus').textContent=e.message;}});$('resetProfile').addEventListener('click',()=>{try{localStorage.removeItem('printpilot-profile-v1:'+$('profile').value);}catch{}loadProfile(true);$('settingsStatus').textContent='Standardwerte wiederhergestellt.';});loadProfile();
 const inspector=$('inspector');
-const resultStep=document.querySelector('[data-step="report"]');
-let tool='pages';
-function showStep(step,nextTool=tool){
-  if(step!=='check'&&!matchesProfile())return;
-  tool=nextTool;
-  const editing=step==='edit';
-  $('tools').hidden=!editing;
-  for(const button of $('steps').children){
-    if(button.dataset.step===step)button.setAttribute('aria-current','step');
-    else button.removeAttribute('aria-current');
+const dock=$('dock');
+let tool=null;
+function openTool(name){
+  if(name&&!matchesProfile())return;
+  tool=name;
+  dock.hidden=!name;
+  for(const button of $('tools').querySelectorAll('[data-tool]')){
+    button.setAttribute('aria-pressed',String(button.dataset.tool===name));
+    if(button.dataset.tool===name)$('toolTitle').textContent=button.textContent;
   }
-  for(const button of $('tools').children)button.setAttribute('aria-pressed',String(button.dataset.tool===tool));
-  for(const section of inspector.querySelectorAll('[data-panel]')){
-    section.hidden=section.dataset.panel!==(editing?tool:step);
+  for(const section of dock.querySelectorAll('[data-panel]'))section.hidden=section.dataset.panel!==name;
+  if(name!=='objects')$('objPanel').open=false;
+  const details={impose:'imposeDetails',actions:'actPanel',color:'iccDetails'}[name];
+  if(details)$(details).open=true;
+  document.dispatchEvent(new CustomEvent('studio-tool',{detail:name}));
+  if(name==='trim'){
+    setupTrim();
+    $('directHint').textContent='Endformat an der gestrichelten Linie kontrollieren.';
   }
-  if(!editing||tool!=='objects')$('objPanel').open=false;
-  $('directBar').hidden=step==='check'||!matchesProfile();
-  document.dispatchEvent(new CustomEvent('studio-step',{detail:step}));
-  inspector.scrollTop=0;
-  if(step==='report')$('reportTitle').focus({preventScroll:true});
-  if(matchMedia('(max-width:800px)').matches)inspector.scrollIntoView({block:'start'});
+  dock.scrollTop=0;
+  drawOverlays();
+  if(name&&matchMedia('(max-width:800px)').matches)dock.scrollIntoView({block:'start'});
 }
-for(const button of $('steps').children)button.onclick=()=>showStep(button.dataset.step);
-for(const button of $('tools').children)button.onclick=()=>showStep('edit',button.dataset.tool);
+$('closeTool').onclick=()=>openTool(null);
+for(const button of $('tools').querySelectorAll('[data-tool]'))button.onclick=()=>openTool(button.dataset.tool);
+new ResizeObserver(resize).observe($('canvas'));
 
 let checkedQuery=null;
 function matchesProfile(){
@@ -52,11 +54,13 @@ function matchesProfile(){
 }
 function updateFreshness(){
   const stale=report&&!matchesProfile();
-  resultStep.disabled=!report||!!stale;
-  document.querySelector('[data-step=edit]').disabled=!report||!!stale;
+  const ready=!!report&&!stale;
   $('profileChanged').hidden=!stale;
-  if(stale||!report)$('directBar').hidden=true;
-  $('counts').hidden=!!stale;
+  $('directBar').hidden=!ready;
+  for(const b of $('tools').children)if(b.id!=='directSample')b.disabled=!ready;
+  $('tools').inert=!ready;
+  for(const section of inspector.querySelectorAll('[data-panel="report"]'))section.hidden=!!stale;
+  if(!ready&&tool)openTool(null);
 }
 const settingsPanel=$('profile').closest('section');
 for(const event of ['change','input'])settingsPanel.addEventListener(event,updateFreshness);
@@ -65,7 +69,7 @@ updateFreshness();
 
 export function openSelection(mode='select'){
   if(!matchesProfile()||$('paper').hidden)return false;
-  showStep('edit','objects');
+  openTool('objects');
   $('objPanel').open=true;
   $('objTool').value=mode;
   $('objTool').dispatchEvent(new Event('change'));
@@ -75,7 +79,7 @@ $('directSelect').onclick=()=>openSelection();
 $('directSample').onclick=()=>openSelection('sample');
 $('directBleed').onclick=()=>{
   if(!matchesProfile())return;
-  showStep('edit','bleed');
+  openTool('bleed');
   $('bleedDetails').open=true;
   document.dispatchEvent(new CustomEvent('direct-bleed',{detail:report.preflight?.settings.bleed_mm}));
   reveal('bleedMode');
@@ -92,14 +96,14 @@ function reveal(id){
 }
 async function resolveFinding(f,action){
   const original=report;
-  if(!matchesProfile()){showStep('check');return;}
+  if(!matchesProfile()){openTool(null);return;}
   if(f.page&&page!==f.page)await move(f.page-page);
   if(original!==report||(f.page&&page!==f.page)||!matchesProfile())return;
   const settings=report.preflight.settings;
   switch(action){
     case 'mirror':
     case 'bleed':
-      showStep('edit','bleed');
+      openTool('bleed');
       $('bleedDetails').open=true;
       if(action==='mirror')document.dispatchEvent(new CustomEvent('preflight-bleed-preview',{detail:settings.bleed_mm}));
       else reveal('bleedMode');
@@ -107,13 +111,13 @@ async function resolveFinding(f,action){
     case 'rgb':
     case 'intent':
     case 'icc':
-      showStep('edit','color');
+      openTool('color');
       $('iccDetails').open=true;
       if(action!=='icc')choose('pdfColorMode',action==='rgb'?'rgb_all':'assign_output_intent');
       reveal(action==='rgb'?'iccSource':'iccDestination');
       break;
     case 'limit':
-      showStep('edit','color');
+      openTool('color');
       $('pcPanel').open=true;
       if(!$('pcFields').disabled){
         choose('pcMode','limit');
@@ -123,34 +127,35 @@ async function resolveFinding(f,action){
       reveal('pcLimit');
       break;
     case 'objects':
-      showStep('edit','objects');
+      openTool('objects');
       $('objPanel').open=true;
       $('objPlates').open=true;
       break;
+    case 'define':openTool('trim');break;
     case 'target':
-      showStep('check');
-      reveal('preset');
+      openTool(null);
+      $('settings').open=true;reveal('preset');
       break;
     case 'trim':
-      showStep('edit','pages');
+      openTool('pages');
       choose('editOperation','trim');
       reveal('prepareEdit');
       if(!$('prepareEdit').disabled)await prepareEdit();
       break;
-    case 'boxes':showStep('edit','pages');break;
+    case 'boxes':openTool('pages');break;
   }
 }
 
-function drawFindings(target,pf,totals){
+function drawFindings(target,pf){
+  const sorted=groupFindings(pf.findings);
+  const totals=sorted.reduce((a,f)=>{a[f.severity]=(a[f.severity]||0)+1;return a;},{});
   const summary=el('div',null,'pf-summary');
   summary.setAttribute('role','group');
   summary.setAttribute('aria-label','Befunde filtern');
-  const label=el('strong',pf.settings.label+' · Dokument','pf-label');
+  const label=el('strong',sorted.length+' Befundgruppen · '+pf.findings.length+' Fundstellen','pf-label');
   const filters=el('div',null,'pf-filters');
   summary.append(label,filters);
   target.append(summary);
-  $('counts').textContent=(totals.error||0)+' kritisch · '+(totals.warning||0)+' prüfen';
-  resultStep.setAttribute('aria-label','Ergebnis, '+(totals.error||0)+' Fehler, '+(totals.warning||0)+' Warnungen');
   if(pf.report_truncated)target.append(el('div','Berichtsgrenze erreicht. Ergebnis unvollständig.','result'));
   target.append(el('p','Grün = Hinweis ohne direkten Handlungsbedarf laut Profil. Teilprüfung, keine Druckfreigabe.','small muted'));
   const all=el('button','Alle anzeigen','pf-all');
@@ -175,14 +180,6 @@ function drawFindings(target,pf,totals){
     button.onclick=()=>{filter=filter===key?null:key;refresh()};
     filters.append(button);
   }
-  const groups=new Map();
-  for(const finding of pf.findings){
-    const {severity,page,code,message,font,family,ppi}=finding;
-    const key=JSON.stringify([severity,page,code,message,font,family,ppi]);
-    if(groups.has(key))groups.get(key).occurrences++;
-    else groups.set(key,{...finding,occurrences:1});
-  }
-  const sorted=[...groups.values()].sort((a,b)=>lights[a.severity].rank-lights[b.severity].rank);
   let items=sorted;
   if(!items.length&&!pf.report_truncated)target.append(el('div','Keine Befunde in den geprüften Bereichen.','result good'));
   const list=el('div'),more=el('button',null,'button wide');
@@ -220,20 +217,17 @@ function drawFindings(target,pf,totals){
   append();
 }
 
-async function inspect(reset=false){if(!file)return;let query;try{query=targetQuery();}catch(e){showStatus(e.message,true);return;}clearEdit();report=null;drawReport();const ctx=begin();clearImage();$('empty').hidden=true;try{const response=await request('/api/inspect'+query,ctx.signal);const data=await response.json();if(ctx.id!==version)return;checkedQuery=query;report=data;selectedObject=null;clearEdit();if(reset)page=1;page=Math.min(page,report.page_count);drawReport();showStep(matchesProfile()?"report":"check");await loadPreview(ctx);}catch(e){if(ctx.id===version&&e.name!=='AbortError'){report=null;drawReport();showStep('check');$('empty').hidden=false;showStatus(e.message,true);}}finally{if(ctx.id===version)controls(false);}}
-export async function selectFile(selected,startPage=1){if(!selected)return;document.dispatchEvent(new CustomEvent('pdf-file-selected',{detail:selected}));controller?.abort();version++;clearImage();report=null;selectedObject=null;clearEdit();page=startPage;file=null;showStep('check');$('filename').textContent='Kein Dokument geöffnet';drawReport();if(selected.size===0||selected.size>100*1024*1024){$('empty').hidden=false;controls(false);showStatus('Datei fehlt oder überschreitet 100 MiB.',true);return;}file=selected;$('filename').textContent=selected.name;await inspect(false);}
+async function inspect(reset=false){if(!file)return;let query;try{query=targetQuery();}catch(e){showStatus(e.message,true);return;}clearEdit();report=null;drawReport();const ctx=begin();clearImage();$('empty').hidden=true;try{const response=await request('/api/inspect'+query,ctx.signal);const data=await response.json();if(ctx.id!==version)return;checkedQuery=query;report=data;selectedObject=null;clearEdit();if(reset)page=1;page=Math.min(page,report.page_count);drawReport();if(matchesProfile()){$('settings').open=false;inspector.scrollTop=0;}await loadPreview(ctx);}catch(e){if(ctx.id===version&&e.name!=='AbortError'){report=null;drawReport();openTool(null);$('empty').hidden=false;showStatus(e.message,true);}}finally{if(ctx.id===version)controls(false);}}
+export async function selectFile(selected,startPage=1){if(!selected)return;document.dispatchEvent(new CustomEvent('pdf-file-selected',{detail:selected}));controller?.abort();version++;clearImage();report=null;selectedObject=null;clearEdit();page=startPage;file=null;openTool(null);$('filename').textContent='Kein Dokument geöffnet';drawReport();if(selected.size===0||selected.size>100*1024*1024){$('empty').hidden=false;controls(false);showStatus('Datei fehlt oder überschreitet 100 MiB.',true);return;}file=selected;$('filename').textContent=selected.name;await inspect(false);}
 async function loadPreview(ctx){const current=report?.pages[page-1];if(!current?.boxes){clearImage();showStatus('Keine Vorschau: ungültige Seitengeometrie.',true);return;}let response;try{response=await request('/api/preview?page='+page,ctx.signal);const blob=await response.blob();if(ctx.id!==version)return;clearImage();imageURL=URL.createObjectURL(blob);$('preview').src=imageURL;await $('preview').decode();if(ctx.id!==version)return;$('paper').hidden=false;$('empty').hidden=true;resize();showStatus(`${report.page_count} Seite${report.page_count===1?'':'n'} · PDF ${report.pdf_version.replace('%PDF-','')}`);drawOverlays();}catch(e){if(ctx.id===version&&e.name!=='AbortError'){clearImage();showStatus(e.message,true);}}}
-async function move(delta){if(!report||page+delta<1||page+delta>report.page_count)return;const ctx=begin();page+=delta;selectedObject=null;clearEdit();clearImage();drawReport();controls(true);try{await loadPreview(ctx);}finally{if(ctx.id===version)controls(false);}}
+async function move(delta){if(!report||page+delta<1||page+delta>report.page_count)return;const ctx=begin();page+=delta;if(tool==="trim")setupTrim();selectedObject=null;clearEdit();clearImage();drawReport();controls(true);try{await loadPreview(ctx);}finally{if(ctx.id===version)controls(false);}}
 
-function drawPreflight(){const root=$('preflight');root.replaceChildren();
-  resultStep.disabled=!report;
-  $('counts').textContent='';
-  resultStep.removeAttribute('aria-label');
+let renderedReport;
+function drawPreflight(){if(report===renderedReport)return;renderedReport=report;const root=$('preflight');root.replaceChildren();
   const target=el('details');
   target.append(el('summary','Prüfumfang und technische Details'));const pf=report?.preflight;if(!pf){root.textContent=report?'Nur Geometrie geprüft.':'Noch keine Datei geprüft.';return;}
   const rules={geometry:'Geometrie',bleed_box:'Beschnittrahmen',color:'Farben',fonts:'Schriften',image_resolution:'Bildauflösung',transparency:'Transparenz',overprint:'Überdrucken',output_intent:'Output Intent',pdfx:'PDF/X-Konformität',nominal_tac:'Nominaler CMYK-Farbauftrag',ink_coverage:'Gesamtfarbauftrag (RIP)',bleed_artwork:'Bildbeschnitt'};
-  const totals=pf.findings.reduce((a,f)=>{a[f.severity]=(a[f.severity]||0)+1;return a;},{});
-  drawFindings(root,pf,totals);
+  drawFindings(root,pf);
   root.append(target);
   target.append(el('p',`Bildgrenze: ${pf.settings.image_ppi} ppi · Beschnittrahmen: ${pf.settings.bleed_mm} mm`,'small muted'));
   for(const [rule,check] of Object.entries(pf.checks)){const line=el('div',null,'check-line');line.append(el('span',rules[rule]||rule),el('span',check.coverage==='not_checked'?'Nicht geprüft':check.coverage==='partial'?'Teilprüfung':'Geprüft','small muted'));target.append(line);}
@@ -261,7 +255,96 @@ function drawReport(){document.dispatchEvent(new Event("pdf-report-changed"));co
 }
 function drawOverlays(){const layer=$('overlays');layer.replaceChildren();const current=report?.pages[page-1];if(!current?.boxes||$('paper').hidden)return;const media=current.boxes.MediaBox.coordinates_pdf.map(Number);const [w,h]=current.boxes.MediaBox.size_mm.map(Number),img=$('preview');if(Math.abs(img.naturalWidth/img.naturalHeight-w/h)>Math.max(0.005,2/img.naturalHeight)){showStatus('Vorschauformat weicht vom Medienrahmen ab; Rahmen ausgeblendet.',true);return;}
   for(const [name,box] of Object.entries(current.boxes)){if(!enabled.has(name))continue;const [x0,y0,x1,y1]=box.coordinates_pdf.map(Number);const a=normalizedPoint(x0,y0,media,current.rotation),b=normalizedPoint(x1,y1,media,current.rotation);const frame=el('div',null,'box-outline');frame.dataset.box=name;Object.assign(frame.style,{left:Math.min(a[0],b[0])*100+'%',top:Math.min(a[1],b[1])*100+'%',width:Math.abs(a[0]-b[0])*100+'%',height:Math.abs(a[1]-b[1])*100+'%'});frame.style.setProperty('--box-color',colors[name]);layer.append(frame);}
+  if(tool==='trim'&&trimBox){
+    const [x,y,w,h]=trimBox;
+    const frame=el('div',null,'trimPreview');
+    Object.assign(frame.style,{left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'});
+    layer.append(frame);
+  }
   const object=report?.preflight?.objects?.find(o=>o.id===selectedObject&&o.page===page);if(object?.corners_pdf){const corners=object.corners_pdf.map(([x,y])=>normalizedPoint(x,y,media,current.rotation));const xs=corners.map(v=>v[0]),ys=corners.map(v=>v[1]);const loX=Math.min(...xs),loY=Math.min(...ys),hiX=Math.max(...xs),hiY=Math.max(...ys);const marker=el('div',null,'object-mark');Object.assign(marker.style,{left:loX*100+'%',top:loY*100+'%',width:(hiX-loX)*100+'%',height:(hiY-loY)*100+'%'});layer.append(marker);}}
 
 function resize(){const img=$('preview');if(!img.naturalWidth)return;const canvas=$('canvas'),fit=Math.min((canvas.clientWidth-56)/img.naturalWidth,(canvas.clientHeight-56)/img.naturalHeight);const scale=$('zoom').value==='fit'?Math.max(.05,fit):Number($('zoom').value)/100;$('paper').style.width=Math.round(img.naturalWidth*scale)+'px';}
 $('file').addEventListener('change',e=>selectFile(e.target.files[0]));$('preset').addEventListener('change',()=>{const v=$('preset').value,custom=v==='custom';$('width').disabled=$('height').disabled=!custom;if(v&&!custom){[$('width').value,$('height').value]=v.split(',');}else if(!v){$('width').value=$('height').value='';}});$('check').addEventListener('click',()=>inspect());$('prev').addEventListener('click',()=>move(-1));$('next').addEventListener('click',()=>move(1));$('zoom').addEventListener('change',resize);window.addEventListener('resize',resize);const canvas=$('canvas');canvas.addEventListener('dragover',e=>{e.preventDefault();canvas.classList.add('drag');});canvas.addEventListener('dragleave',()=>canvas.classList.remove('drag'));canvas.addEventListener('drop',e=>{e.preventDefault();canvas.classList.remove('drag');selectFile(e.dataTransfer.files[0]);});
+
+let trimBox=null,trimCopy=null;
+function setupTrim(){
+  const box=report?.pages[page-1]?.boxes?.TrimBox;
+  $('trimMode').value='crop';
+  $('trimRange').value='one';
+  if(box?.source==='defined'){
+    const crop=report.pages[page-1].boxes.CropBox;
+    const centered=[0,1].every(i=>{
+      const mid=b=>Number(b.coordinates_pdf[i])+Number(b.coordinates_pdf[i+2]);
+      return Math.abs(mid(box)-mid(crop))<0.0001;
+    });
+    if(centered){
+      $('trimMode').value='custom';
+      [$('trimW').value,$('trimH').value]=box.size_mm.map(n=>Number(n).toFixed(5));
+    }
+  }
+  updateTrim();
+}
+function updateTrim(){
+  trimBox=null;
+  const item=report?.pages[page-1],crop=item?.boxes?.CropBox;
+  const fixed=$('trimMode').value==='crop';
+  $('trimApply').disabled=true;
+  $('trimSave').hidden=!file||file!==trimCopy;
+  $('trimNote').textContent='Keine gültige Seitengeometrie.';
+  if(!crop){drawOverlays();return;}
+  const fields=[$('trimW'),$('trimH')];
+  fields.forEach((f,i)=>{
+    f.disabled=fixed;
+    if(fixed)f.value=Number(crop.size_mm[i]).toFixed(3);
+  });
+  const [cw,ch]=crop.size_mm.map(Number);
+  const [w,h]=fixed?[cw,ch]:fields.map(f=>f.valueAsNumber);
+  if(!fixed&&(fields.some(f=>!f.checkValidity())||w>cw+.00003||h>ch+.00003)){
+    $('trimNote').textContent='Das Endformat muss in den Sichtbereich passen.';
+  }else{
+    const media=item.boxes.MediaBox.coordinates_pdf.map(Number);
+    const [l,b,r,t]=crop.coordinates_pdf.map(Number);
+    const [x,y]=normalizedPoint(l,b,media,item.rotation),[u,v]=normalizedPoint(r,t,media,item.rotation);
+    const dw=Math.abs(u-x)*w/cw,dh=Math.abs(v-y)*h/ch;
+    trimBox=[(x+u-dw)/2,(y+v-dh)/2,dw,dh];
+    const legacy=document.documentElement.dataset.trim==='no';
+    $('trimNote').textContent=legacy?'Zum Setzen bitte PDF-Dienst 7.7 starten und neu verbinden.':
+      'Seite '+page+' · '+fmt(w)+' × '+fmt(h)+' mm'+($('trimRange').value==='all'?(fixed?' · je Seite eigener Sichtbereich':' · gleiches Maß auf allen Seiten'):'');
+    $('trimApply').disabled=legacy;
+  }
+  drawOverlays();
+}
+for(const id of ['trimMode','trimW','trimH','trimRange'])$(id).oninput=updateTrim;
+$('trimSave').onclick=()=>$('objSave').click();
+$('trimApply').onclick=async()=>{
+  if(!trimBox||!matchesProfile()||editBusy)return;
+  const options={operation:'define_trim',page:$('trimRange').value==='one'?page:0};
+  if($('trimMode').value==='custom')options.size_mm=[$('trimW').value,$('trimH').value];
+  const params=editQuery(options,report.source_sha256),ctx=begin();
+  dock.inert=true;
+  settingsPanel.inert=true;
+  $('tools').inert=true;
+  try{
+    const plan=await (await request('/api/edit-plan?'+params,ctx.signal)).json();
+    if(ctx.id!==version||tool!=='trim')return;
+    params.set('token',plan.token);
+    params.set('approve','1');
+    params.set('copy','1');
+    const blob=await (await request('/api/edit?'+params,ctx.signal)).blob();
+    if(ctx.id!==version)return;
+    if(blob.type!=='application/pdf')throw Error('Bitte PDF-Dienst 7.7 verwenden.');
+    trimCopy=new File([blob],file.name.replace(/(-Endformat)?\.pdf$/i,'')+'-Endformat.pdf',{type:'application/pdf'});
+    document.dispatchEvent(new CustomEvent('trim-copy',{detail:trimCopy}));
+    await selectFile(trimCopy,page);
+    if(file===trimCopy&&matchesProfile()){
+      openTool('trim');
+      $('trimNote').textContent='TrimBox gesetzt · '+plan.plan.actions.length+' Seite(n) geändert und PDF erneut geprüft.';
+    }
+  }catch(e){
+    if(ctx.id===version)$('trimNote').textContent=e.message;
+  }finally{
+    settingsPanel.inert=dock.inert=false;
+    $('tools').inert=!matchesProfile();
+    if(ctx.id===version)controls(false);
+  }
+};

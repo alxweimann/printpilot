@@ -52,6 +52,7 @@ function pair(){
     const r=await request('/api/connection',{signal:AbortSignal.timeout(15000)},code);
     const pairInfo=r.ok?await r.json():{};
     if(!pairInfo.connected){status.textContent='Code oder Konto prüfen. Bei Kontowechsel den Dienst neu starten.';return}
+    document.documentElement.dataset.trim=pairInfo.trim?'yes':'no';
     document.documentElement.dataset.geometry=pairInfo.geometry?'yes':'no';
     session=code;
     input.value='';

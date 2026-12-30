@@ -190,8 +190,8 @@ class Handler(BaseHTTPRequestHandler):
                 raw_options=params.pop('options',[None])[0]
                 if raw_options is None or len(raw_options)>2048: raise ValueError()
                 options=json.loads(raw_options)
-                if not isinstance(options,dict) or options.get('operation') not in ('trim','rotate','insert_blank','remove_blank'): raise ValueError()
-                allowed={'trim':{'operation','target','tolerance'},'rotate':{'operation','page','degrees'},'insert_blank':{'operation','position','size_mm'},'remove_blank':{'operation','page'}}[options['operation']]
+                if not isinstance(options,dict) or options.get('operation') not in ('define_trim','trim','rotate','insert_blank','remove_blank'): raise ValueError()
+                allowed={'define_trim':{'operation','page'} | ({'size_mm'} if 'size_mm' in options else set()),'trim':{'operation','target','tolerance'},'rotate':{'operation','page','degrees'},'insert_blank':{'operation','position','size_mm'},'remove_blank':{'operation','page'}}[options['operation']]
                 if set(options)!=allowed: raise ValueError()
                 for key in ('target','size_mm'):
                     if key in options and (not isinstance(options[key],list) or len(options[key])!=2 or any(isinstance(v,bool) or not isinstance(v,(str,int,float)) or not Decimal('0.01')<=Decimal(str(v))<=Decimal('100000') for v in options[key])): raise ValueError()
@@ -201,6 +201,7 @@ class Handler(BaseHTTPRequestHandler):
                 expected_token=params.pop('token',[None])[0]
                 expected_source=params.pop('source',[None])[0]
                 if not expected_source or len(expected_source)!=64 or any(c not in '0123456789abcdef' for c in expected_source): raise ValueError()
+                copy_only=parsed.path=='/api/edit' and params.pop('copy',['0'])[0]=='1'
                 approved=params.pop('approve',[None])[0]
                 if parsed.path=='/api/edit' and (approved!='1' or not expected_token or len(expected_token)!=64): raise ValueError()
                 profile=params.pop('profile',[None])[0]
@@ -268,7 +269,11 @@ class Handler(BaseHTTPRequestHandler):
                         self.respond(200,json.dumps({'plan':plan,'token':token}).encode(),'application/json; charset=utf-8')
                     else:
                         if token!=expected_token: raise WorkError('Korrekturplan hat sich geändert. Erneut prüfen und bestätigen.')
-                        self.respond(200,run_edit(path,directory,plan,profile,settings),'application/zip')
+                        archive=run_edit(path,directory,plan,profile,settings)
+                        if copy_only:
+                            self.respond(200,(directory/'corrected.pdf').read_bytes(),'application/pdf')
+                        else:
+                            self.respond(200,archive,'application/zip')
                     return
                 report = run_inspection(path, target, profile, settings, tolerance)
                 if parsed.path == '/api/inspect':

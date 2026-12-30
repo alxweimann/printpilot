@@ -1,4 +1,4 @@
-# PDF Studio 7.6 in PrintPilot 2.1
+# PDF Studio 7.7 in PrintPilot 2.1
 
 Der geschützte Test-Worker liefert die Oberfläche unter /pdf-studio/ aus.
 Nur der Superadmin hat anfangs Zugriff. In der Modulverwaltung kann er PDF Studio global deaktivieren oder für einzelne Benutzer freigeben. DISPLAY bleibt ausgeschlossen. Cloudflare Access muss das jeweilige Konto ebenfalls zulassen.
@@ -27,3 +27,11 @@ Zuerst den alten Dienst mit Strg+C beenden. Das neue Paket separat entpacken und
 - Zuerst vergleichen. Danach die Änderung bestätigen und in eine Arbeitskopie übernehmen oder als Kopie mit Prüfprotokoll herunterladen.
 
 Bearbeitbar sind unterstützte Vektorpfade und einfache platzierte Bilder. Text, Verläufe, Masken, komplexe Gruppen und nicht unterstützte Farbräume sind ausgenommen. Unter Umständen erkennt der Dienst nur einen Teil der Konturen. Seitenrahmen und vorhandene Beschneidungen bleiben erhalten. Ausgaben und Separationen vor Produktion separat prüfen.
+
+## TrimBox ab 7.7
+
+Alten Dienst beenden und dieses Paket in einem eigenen Ordner entpacken. Nach dem Start die geschützte Testseite neu laden und verbinden.
+
+Links „TrimBox“ oder im Befund „TrimBox definieren“ wählen. Entweder den Sichtbereich jeder Seite übernehmen oder ein festes Endformat in mm mittig im Sichtbereich setzen. Bei Druckmarken oder vorhandenem Beschnitt ist der Sichtbereich oft größer als das gewünschte Endformat. Die gestrichelte Vorschau zeigt nur die angezeigte Seite.
+
+„TrimBox in Kopie setzen“ ändert die aktuelle Seite oder auf Wunsch alle Seiten und prüft die Arbeitskopie neu. Die Schaltfläche „Arbeitskopie speichern“ sichert sie als PDF. Unter „Objekte“ kann die Änderung im Sitzungsverlauf rückgängig gemacht werden. Bei unpassenden Rahmen oder nicht unterstützten Dokumentfunktionen wird die Änderung abgebrochen. Die Funktion erzeugt keinen zusätzlichen Beschnitt und skaliert das Motiv nicht.

@@ -10,7 +10,8 @@ from pathlib import Path
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, StreamObject, NameObject, RectangleObject, NumberObject
 from pypdf.errors import PdfReadError
-from geometry import mm_to_pt
+from geometry import mm_to_pt, plan_trim
+from inspection import contains
 from inspection import inspect_pdf, MAX_BYTES, MAX_PAGES
 
 BLOCK_CATALOG = ('/AcroForm','/Perms','/DSS','/StructTreeRoot','/Outlines','/Names','/OpenAction','/AA','/Collection','/Threads','/OCProperties')
@@ -97,6 +98,32 @@ def make_edit_plan(source, operation, *, target=None, tolerance='0.25', page=Non
             if target is None: raise ValueError('target required')
             actions=report['correction_plan']['actions']
             params={'target':list(map(str,target)), 'tolerance':str(tolerance)}
+        elif operation=='define_trim':
+            if type(page) is not int or not 0<=page<=len(reader.pages):
+                raise ValueError('invalid page')
+            if size_mm is not None and (not isinstance(size_mm,(list,tuple)) or len(size_mm)!=2 or
+                    not all(D('0.01')<=D(str(v))<=100000 for v in size_mm)):
+                raise ValueError('invalid trim size')
+            params={'page':page,'size_mm':None if size_mm is None else list(map(str,size_mm))}
+            actions=[]
+            for item in report['pages']:
+                if page and item['page']!=page: continue
+                boxes=item['boxes']
+                crop=tuple(map(D,boxes['CropBox']['coordinates_pdf']))
+                size=params['size_mm'] or boxes['CropBox']['size_mm']
+                raw=size[::-1] if item['rotation']%180 else size
+                box=plan_trim(crop,raw,user_unit=item['user_unit'])['proposed_box'] if size_mm else crop
+                # Snap sub-micron PDF rounding at the crop boundary.
+                box=tuple(b if abs(a-b)*D(item['user_unit'])<EPSILON else a for a,b in zip(box,crop))
+                for name in ('CropBox','MediaBox','BleedBox'):
+                    if not contains(tuple(map(D,boxes[name]['coordinates_pdf'])),box):
+                        raise ValueError(f"Seite {item['page']} – Endformat liegt außerhalb der {name}.")
+                old=boxes['TrimBox']
+                if old['source']=='defined' and same_box(old['coordinates_pdf'],box,item['user_unit']): continue
+                actions.append({'operation':'set_trim_box','page':item['page'],'target_mm':size,
+                                'expected_box_pdf':old['coordinates_pdf'],'proposed_box_pdf':list(map(str,box)),
+                                'content_scaled':False})
+            if not actions: raise ValueError('Das Endformat ist bereits so definiert.')
         elif operation=='rotate':
             if type(page) is not int or not 1<=page<=len(reader.pages) or type(degrees) is not int or degrees not in (90,180,270): raise ValueError('invalid page or rotation')
             old=report['pages'][page-1]['rotation'];actions=[{'operation':'rotate_page','page':page,'before':old,'after':(old+degrees)%360}];params={'page':page,'degrees':degrees}
@@ -122,7 +149,7 @@ def verify(source, output, plan, before_report, after_report):
     if operation=='insert_blank': mapping.insert(actions[0]['position']-1,None)
     if operation=='remove_blank': mapping.pop(actions[0]['page']-1)
     if len(mapping)!=after_report['page_count']: raise ValueError('output page count mismatch')
-    trim_actions={a['page']-1:a for a in actions} if operation=='trim' else {}
+    trim_actions={a['page']-1:a for a in actions} if operation in ('trim','define_trim') else {}
     with source.open('rb') as original, output.open('rb') as edited:
         a=PdfReader(original,strict=True);b=PdfReader(edited,strict=True)
         ensure_supported(b)
@@ -151,7 +178,9 @@ def verify(source, output, plan, before_report, after_report):
             if old_index in trim_actions:
                 target=trim_actions[old_index]['target_mm'];size=newpage['boxes']['TrimBox']['size_mm']
                 if any(abs(D(x)-D(y))>D('0.0001') for x,y in zip(target,size)): raise ValueError('normalized target mismatch')
-                if newpage['issues']: raise ValueError('corrected page failed geometry recheck')
+                if newpage['boxes']['TrimBox']['source']!='defined': raise ValueError('missing TrimBox')
+                allowed={'BLEEDBOX_MISSING'} if operation=='define_trim' else set()
+                if set(newpage['issues'])-allowed: raise ValueError('corrected page failed geometry recheck')
     return {'page_mapping_original_1based':[i+1 if i is not None else None for i in mapping], 'geometry_verified':True,'page_content_and_resource_fingerprints_verified':True,'catalog_fingerprint_verified':True,'production_approved':False}
 
 
@@ -207,7 +236,7 @@ def apply_edit(source, plan, output, audit, *, approved=False, profile=None, pro
 def main():
     parser=argparse.ArgumentParser(description='PrintPilot PDF Studio — correction engine')
     sub=parser.add_subparsers(dest='command',required=True)
-    pre=sub.add_parser('plan');pre.add_argument('source');pre.add_argument('operation',choices=('trim','rotate','insert_blank','remove_blank'));pre.add_argument('--target',nargs=2);pre.add_argument('--tolerance',default='0.25');pre.add_argument('--page',type=int);pre.add_argument('--degrees',type=int);pre.add_argument('--position',type=int);pre.add_argument('--size-mm',nargs=2)
+    pre=sub.add_parser('plan');pre.add_argument('source');pre.add_argument('operation',choices=('define_trim','trim','rotate','insert_blank','remove_blank'));pre.add_argument('--target',nargs=2);pre.add_argument('--tolerance',default='0.25');pre.add_argument('--page',type=int);pre.add_argument('--degrees',type=int);pre.add_argument('--position',type=int);pre.add_argument('--size-mm',nargs=2)
     apply=sub.add_parser('apply');apply.add_argument('source');apply.add_argument('plan');apply.add_argument('output');apply.add_argument('audit');apply.add_argument('--approve',action='store_true');apply.add_argument('--profile',choices=('offset','digital'));apply.add_argument('--profile-settings')
     args=parser.parse_args()
     try:

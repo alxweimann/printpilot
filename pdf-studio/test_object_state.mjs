@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Versions,sampleCMYK} from './web/object_state.mjs';
+import {Versions,sampleCMYK,inkChip} from './web/object_state.mjs';
 test('undo, redo and branching',()=>{
   const h=new Versions(), [a,b,c]=[1,2,3].map(size=>({size}));
   h.open(a); h.add(b);
@@ -24,4 +24,13 @@ test('eyedropper native colors, RGB approximation and spot handling',()=>{
   assert.deepEqual(sampleCMYK({color:'rgb',values:[0,0,0]}),[0,0,0,100]);
   assert.deepEqual(sampleCMYK({color:'cmyk',values:[1,.5,.75,0]}),[100,50,75,0]);
   assert.equal(sampleCMYK({color:'spot:Blue',values:[1]}),null);
+});
+test('screen chips preserve source values and reject incomplete channels',()=>{
+ const source=[100,0,0,0];
+ assert.equal(inkChip(source),'rgb(0,255,255)');
+ assert.deepEqual(source,[100,0,0,0]);
+ assert.equal(inkChip([0,0,0,100]),'rgb(0,0,0)');
+ assert.equal(inkChip([0,0,0,0]),'rgb(255,255,255)');
+ assert.equal(inkChip([NaN,0,0,0]),'');
+ assert.equal(inkChip([1,2,3]),'');
 });

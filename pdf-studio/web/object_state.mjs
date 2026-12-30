@@ -20,3 +20,9 @@ export function sampleCMYK({color,values}){
   const max=Math.max(...values);
   return [...values.map(v=>max?(1-v/max)*100:0),(1-max)*100];
 }
+
+// Screen aid only. PDF output uses the actual channel values, never this RGB approximation.
+export function inkChip(values){
+  if(values.length!==4||!values.every(x=>Number.isFinite(x)&&x>=0&&x<=100))return '';
+  return 'rgb('+values.slice(0,3).map(v=>Math.round(255*(1-v/100)*(1-values[3]/100))).join(',')+')';
+}

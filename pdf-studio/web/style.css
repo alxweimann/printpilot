@@ -145,3 +145,22 @@ details{margin:0 0 16px}summary{cursor:pointer;color:var(--accent);font-size:13p
 .pf-fix{margin-top:10px}
 .pf-fix:hover,.pf-all:hover{background:#505d87}
 #profileChanged{color:#ffda74}
+
+#directBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#20232b;border-bottom:1px solid var(--line);padding:8px 14px}
+#directBar[hidden]{display:none}
+#directBar button{font-size:12px;padding:7px 10px}
+#directBar button[aria-pressed=true]{background:#414c78;border-color:#96a9f6;color:white}
+#directHint{flex:1 1 168px;color:#c2cbe6;font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+#pickPoint{position:absolute;width:18px;height:18px;transform:translate(-50%,-50%);border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 2px #3544c9,inset 0 0 0 1px #2228;pointer-events:none}
+#objSwatches,#inkPresets{display:flex;align-items:center;gap:9px}
+#objSwatches span{flex:1;color:var(--muted);font-size:12px}
+#objSwatches i{display:block;border:1px solid #737a91;height:26px;border-radius:4px;text-align:center;margin-top:3px}
+#inkPresets{margin:10px 0}
+#inkPresets button{border:1px solid #74798c;width:30px;height:26px;border-radius:5px}
+#objControls details{margin:0}
+#objControls details[open]>*{margin-bottom:8px}
+#objControls #objInfo{padding:9px;background:#1a1e27;border-radius:6px}
+#objInk .dimensions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#objInk input{padding:7px 4px;min-width:0}
+#bleedCompareNow{margin-top:8px}
+@media(max-width:800px){#directBar{padding:5px;gap:4px}#directBar button{font-size:11px;padding:6px}#directHint{font-size:11px}}

@@ -37,6 +37,8 @@ function showStep(step,nextTool=tool){
     section.hidden=section.dataset.panel!==(editing?tool:step);
   }
   if(!editing||tool!=='objects')$('objPanel').open=false;
+  $('directBar').hidden=step==='check'||!matchesProfile();
+  document.dispatchEvent(new CustomEvent('studio-step',{detail:step}));
   inspector.scrollTop=0;
   if(step==='report')$('reportTitle').focus({preventScroll:true});
   if(matchMedia('(max-width:800px)').matches)inspector.scrollIntoView({block:'start'});
@@ -53,6 +55,7 @@ function updateFreshness(){
   resultStep.disabled=!report||!!stale;
   document.querySelector('[data-step=edit]').disabled=!report||!!stale;
   $('profileChanged').hidden=!stale;
+  if(stale||!report)$('directBar').hidden=true;
   $('counts').hidden=!!stale;
 }
 const settingsPanel=$('profile').closest('section');
@@ -60,6 +63,23 @@ for(const event of ['change','input'])settingsPanel.addEventListener(event,updat
 $('resetProfile').addEventListener('click',updateFreshness);
 updateFreshness();
 
+export function openSelection(mode='select'){
+  if(!matchesProfile()||$('paper').hidden)return false;
+  showStep('edit','objects');
+  $('objPanel').open=true;
+  $('objTool').value=mode;
+  $('objTool').dispatchEvent(new Event('change'));
+  return true;
+}
+$('directSelect').onclick=()=>openSelection();
+$('directSample').onclick=()=>openSelection('sample');
+$('directBleed').onclick=()=>{
+  if(!matchesProfile())return;
+  showStep('edit','bleed');
+  $('bleedDetails').open=true;
+  document.dispatchEvent(new CustomEvent('direct-bleed',{detail:report.preflight?.settings.bleed_mm}));
+  reveal('bleedMode');
+};
 function choose(id,value){
   $(id).value=value;
   $(id).dispatchEvent(new Event('input'));
@@ -105,6 +125,7 @@ async function resolveFinding(f,action){
     case 'objects':
       showStep('edit','objects');
       $('objPanel').open=true;
+      $('objPlates').open=true;
       break;
     case 'target':
       showStep('check');

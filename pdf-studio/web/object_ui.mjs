@@ -1,5 +1,5 @@
-import {Versions,sampleCMYK} from './object_state.mjs';
-import {currentPDF,selectFile} from './app.js';
+import {Versions,sampleCMYK,inkChip} from './object_state.mjs';
+import {currentPDF,selectFile,openSelection} from './app.js';
 const ui = name => document.getElementById('obj'+name);
 const fmt = n => n.toLocaleString('de-DE',{maximumFractionDigits:3});
 const percent = values => values.map(v=>fmt(v*100)).join(' / ')+' %';
@@ -15,6 +15,55 @@ const inks = Array.from('CMYK',letter=>{
   ui('Ink').querySelector('.dimensions').append(field);
   return input;
 });
+const direct=id=>document.getElementById('direct'+id);
+const hint=message=>direct('Hint').textContent=message;
+const marker=document.createElement('span');
+marker.id='pickPoint';
+marker.hidden=true;
+marker.setAttribute('aria-hidden','true');
+preview.parentNode.append(marker);
+const presets=[
+  ['Cyan',[100,0,0,0]],['Magenta',[0,100,0,0]],['Gelb',[0,0,100,0]],
+  ['Schwarz',[0,0,0,100]],['Papierweiß',[0,0,0,0]]
+];
+function fillInks(values){
+  inks.forEach((field,i)=>field.value=values?Number(values[i].toFixed(5)):'');
+}
+for(const [name,values] of presets){
+  const button=document.createElement('button');
+  button.title=name;
+  button.setAttribute('aria-label',name);
+  button.style.backgroundColor=inkChip(values);
+  button.onclick=()=>{fillInks(values);refresh()};
+  document.getElementById('inkPresets').append(button);
+}
+function chips(mark){
+  const replacing=ui('Action').value==='replace';
+  ui('Swatches').hidden=!mark||!replacing;
+  direct('Sample').disabled=!mark;
+  if(!mark||!replacing)return;
+  const source=sampleCMYK(mark);
+  ui('Original').style.backgroundColor=source?inkChip(source):'transparent';
+  ui('Original').textContent=source?'':'?';
+  ui('TargetChip').style.backgroundColor=inkChip(inks.map(field=>field.valueAsNumber))||'transparent';
+  ui('ColorNote').textContent=(source?'':'Sonderfarbe · CMYK-Vollton selbst festlegen. ')+
+    'Farbfelder nur zur Orientierung, ohne ICC-Simulation.';
+}
+function markAt(x,y){
+  marker.style.left=x*100+'%';
+  marker.style.top=y*100+'%';
+  marker.hidden=false;
+}
+document.addEventListener('studio-step',({detail})=>{
+  if(detail!=='edit'||!ui('Panel').open){
+    marker.hidden=true;
+    closeCompare();
+    ui('Tool').value='';
+    cursor();
+  }
+  hint(detail==='report'?'Für eine Farbänderung direkt ins Motiv klicken.':'Werkzeug wählen und im Motiv klicken.');
+});
+
 function resetPlan(){
   closeCompare();
   ui('Compare').disabled=ui('Commit').disabled=true;
@@ -31,6 +80,7 @@ function clearImage(){
 function refresh(){
   resetPlan();
   const r=rows.find(x=>x.id===ui('Mark').value);
+  chips(r);
   ui('Info').textContent=r?describe(r):'Kein Objekt ausgewählt';
   const action=ui('Action').value, auto=['hair','safe','white'].includes(action);
   ui('Scope').options[0].disabled=auto;
@@ -49,8 +99,10 @@ function refresh(){
   ui('Rule').textContent=auto?'Profil für alle unterstützten Objekte im Bereich.':'Seite und Dokument erfassen gleiche Farbwerte in Flächen und Konturen, bei Sonderfarben alle Tonwerte desselben Namens.';
   if(action==='layer') ui('Rule').textContent=layers.length?'':'Zuerst Objekte prüfen. Keine unterstützten Ebenen geladen.';
   ui('Plan').disabled=action==='layer'?!ui('Layer').value:(!auto&&!r)||(action==='merge'&&(!r?.color.startsWith('spot:')||!ui('Target').value));
+  ui('Live').disabled=ui('Plan').disabled;
 }
 function list(){
+  marker.hidden=true;
   const filter=ui('Filter').value, n=currentPDF().page, old=ui('Mark').value;
   const items=rows.filter(r=>r.page===n && ({all:true,hair:r.width!=null&&r.width<Number(ui('Width').value),spot:r.color.startsWith('spot:'),op:r.overprint})[filter]);
   ui('Mark').replaceChildren(...items.map(r=>new Option(label(r),r.id)));
@@ -63,6 +115,7 @@ function reset(){
   layers=[];
   ui('Layer').replaceChildren();
   ui('Sample').textContent='';
+  hint('Für eine Farbänderung direkt ins Motiv klicken.');
   ui('Undo').disabled=!versions.can(-1);
   ui('Redo').disabled=!versions.can(1);
   ui('Save').disabled=!versions.current;
@@ -77,6 +130,12 @@ function reset(){
 }
 document.addEventListener('pdf-report-changed',reset);
 ui('Controls').addEventListener('input',e=>{
+  if(e.target===ui('Mark')){
+    marker.hidden=true;
+    const mark=rows.find(r=>r.id===ui('Mark').value);
+    if(mark)fillInks(sampleCMYK(mark));
+    ui('Scope').value='one';
+  }
   if([ui('Split'),ui('Tool')].includes(e.target)) return;
   if(e.target===ui('Approve')) {ui('Commit').disabled=ui('Apply').disabled=!draft||!e.target.checked;return;}
   if([ui('Limit'),ui('Channel')].includes(e.target)) return clearImage();
@@ -93,7 +152,7 @@ async function run(payload,done,stage='plan'){
     if(!response.ok) throw Error((await response.json()).error);
     const data=await (stage==='plan'?response.json():response.blob());
     if(rev===revision){ui('Status').textContent='';done(data);}
-  }catch(e){if(rev===revision) ui('Status').textContent=e.message;}
+  }catch(e){if(rev===revision){ui('Status').textContent=e.message;hint(e.message);}}
   finally{if(rev===revision) ui('Controls').disabled=false;}
 }
 ui('Render').onclick=()=>{
@@ -124,7 +183,8 @@ function inventory(plan){
     ...Object.entries(plan.skipped).map(([n,s])=>'S. '+n+' ausgelassen · '+Object.entries(s).map(([key,v])=>v+' × '+key).join(', '))].join('\n');
   list();
 }
-ui('Plan').onclick=()=>{
+ui('Plan').onclick=planChange;
+async function planChange(){
   resetPlan();
   const options={action:ui('Action').value,scope:ui('Scope').value,id:ui('Mark').value,minimum:Number(ui('Width').value),page:currentPDF().page};
   if(options.action==='layer'){
@@ -141,7 +201,7 @@ ui('Plan').onclick=()=>{
     options.target=inks.map(i=>Number(i.value));
   }
   const payload={mode:'objects',options,metadata_policy:ui('Copy').checked?'working_copy':'preserve'};
-  run(payload,({plan,token})=>{
+  await run(payload,({plan,token})=>{
     const index=new Map(plan.objects.map(r=>[r.id,r]));
     const lines=plan.actions.map(a=>{
       if('visible' in a) return layers.find(l=>l.id===a.id).name+' → '+(a.visible?'einblenden':'ausblenden');
@@ -150,9 +210,16 @@ ui('Plan').onclick=()=>{
       return 'S. '+r.page+' '+describe(r)+' → '+change;
     });
     const m=plan.metadata_changes;
-    ui('Summary').textContent=[lines.length+' Änderungen',m.remove_xmp?'XMP wird entfernt':'',...m.remove_info_keys.map(k=>k+' wird entfernt'),...Object.keys(plan.skipped).map(n=>'S. '+n+' teilweise ausgelassen · '+Object.keys(plan.skipped[n]).join(', ')),...lines].filter(Boolean).join('\n');
+    ui('Summary').textContent=[lines.length===1?'1 Änderung':lines.length+' Änderungen',m.remove_xmp?'XMP wird entfernt':'',...m.remove_info_keys.map(k=>k+' wird entfernt'),...Object.keys(plan.skipped).map(n=>'S. '+n+' teilweise ausgelassen · '+Object.keys(plan.skipped[n]).join(', ')),...lines].filter(Boolean).join('\n');
     if(lines.length){draft={...payload,token};ui('Compare').disabled=ui('Approve').disabled=false;}
   });
+};
+ui('Live').onclick=async()=>{
+  const rev=revision;
+  await planChange();
+  if(rev!==revision||!ui('Panel').open)return;
+  if(draft)ui('Compare').click();
+  else if(ui('Status').textContent)hint(ui('Status').textContent);
 };
 ui('Apply').onclick=()=>{
   if(!draft||!ui('Approve').checked) return;
@@ -180,7 +247,7 @@ function split(){
   ui('After').style.clipPath='inset(0 0 0 '+pos+')';
   ui('Divider').style.left=pos;
 }
-ui('Close').onclick=closeCompare;
+ui('Close').onclick=()=>{closeCompare();hint('Vergleich geschlossen.')};
 ui('Split').oninput=split;
 ui('Compare').onclick=()=>{
   if(!draft) return;
@@ -192,32 +259,71 @@ ui('Compare').onclick=()=>{
     afterURL=URL.createObjectURL(blob);
     after.src=afterURL;
     preview.parentNode.append(after,divider);
+    if(!ui('Panel').open){closeCompare();return;}
+    ui('Split').value=marker.hidden?50:Math.round(parseFloat(marker.style.left));
+    marker.hidden=true;
     ui('ComparePanel').hidden=false;
+    ui('ComparePanel').scrollIntoView({block:'center'});
+    hint('Links Original · rechts Änderung. Regler zum Vergleichen verschieben.');
     split();
   },'preview');
 };
 function cursor(){
-  preview.style.cursor=ui('Panel').open&&ui('Tool').value?'crosshair':'';
+  const mode=ui('Panel').open?ui('Tool').value:'';
+  const report=document.querySelector('[data-step=report]').hasAttribute('aria-current');
+  preview.style.cursor=mode||report?'crosshair':'';
+  direct('Select').setAttribute('aria-pressed',String(mode==='select'));
+  direct('Sample').setAttribute('aria-pressed',String(mode==='sample'));
+  if(!ui('Panel').open){marker.hidden=true;closeCompare();}
+  if(mode)hint(mode==='sample'?'Zielfarbe im Motiv anklicken.':'Deckende Fläche, Kontur oder Schrift anklicken.');
 }
 ui('Panel').addEventListener('toggle',cursor);
 ui('Tool').onchange=cursor;
 preview.addEventListener('click',event=>{
+  const rect=preview.getBoundingClientRect();
+  const x=(event.clientX-rect.left)/rect.width,y=(event.clientY-rect.top)/rect.height;
+  if(document.querySelector('[data-step=report]').hasAttribute('aria-current')&&!openSelection())return;
   const mode=ui('Tool').value;
   if(!mode||!ui('Panel').open||ui('Controls').disabled) return;
-  if(afterURL){ui('Status').textContent='Zuerst Vergleich schließen.';return;}
-  const rect=preview.getBoundingClientRect();
-  run({mode:'pick',page:currentPDF().page,x:(event.clientX-rect.left)/rect.width,y:(event.clientY-rect.top)/rect.height},({hit,plan})=>{
+  if(mode==='sample'&&!ui('Mark').value){hint('Bitte zuerst das Objekt auswählen, dessen Farbe geändert werden soll.');return;}
+  if(afterURL){hint('Zuerst Vergleich schließen.');ui('Status').textContent='Zuerst Vergleich schließen.';return;}
+  if(mode==='select'){
+    ui('Sample').textContent='';
+    resetPlan();
+    marker.hidden=true;
+    ui('Mark').selectedIndex=-1;
+    refresh();
+  }
+  hint('Objekt wird ermittelt …');
+  run({mode:'pick',page:currentPDF().page,x,y},({hit,plan})=>{
+    if(!ui('Panel').open)return;
     const mark=plan.objects.find(r=>r.id===hit);
-    if(!mark){ui('Status').textContent='Kein eindeutiger Treffer. Bitte Objektliste verwenden.';return;}
+    if(!mark){
+      if(mode==='select'){
+        inventory(plan);
+        ui('Mark').selectedIndex=-1;
+        refresh();
+        ui('List').open=true;
+      }
+      hint('Kein eindeutiger Treffer. Deckendes Objekt oder Liste verwenden.');
+      ui('Status').textContent=direct('Hint').textContent;
+      return;
+    }
     if(mode==='select'){
       ui('Filter').value='all';
       inventory(plan);
       ui('Mark').value=hit;
       ui('Scope').value='one';
-      if(['layer','hair','white','safe'].includes(ui('Action').value)) ui('Action').value='replace';
+      ui('Action').value='replace';
+      ui('List').open=ui('Plates').open=false;
+      fillInks(sampleCMYK(mark));
+      markAt(x,y);
+      hint(label(mark)+' · '+percent(mark.values));
+      ui('Info').scrollIntoView({block:'center'});
       refresh();
       ui('Status').textContent='Ausgewählt · '+describe(mark);
     }else{
+      hint('Pipette · '+label(mark));
       const values=sampleCMYK(mark);
       if(!values){
         const source=rows.find(r=>r.id===ui('Mark').value);

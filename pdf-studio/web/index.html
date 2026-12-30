@@ -6,7 +6,12 @@
 <button data-step="edit">3 · Bearbeiten</button>
 </nav><div class="header-actions"><span class="local"><i></i> Lokal</span><label class="button primary">PDF öffnen<input id="file" type="file" accept="application/pdf,.pdf"></label></div></header>
 <main><section class="workspace"><div class="toolbar"><div id="filename" class="filename">Kein Dokument geöffnet</div><div class="pagination"><button id="prev" disabled aria-label="Vorherige Seite">‹</button><span id="pageText">– / –</span><button id="next" disabled aria-label="Nächste Seite">›</button></div><label class="zoom">Zoom <select id="zoom"><option value="fit">Einpassen</option><option value="100">100 %</option><option value="150">150 %</option><option value="200">200 %</option></select></label></div>
-<div id="canvas" class="canvas"><div id="empty" class="empty"><div class="document-icon">PDF</div><h1>PDF öffnen</h1><p>Ziehe eine PDF-Datei hierher oder öffne sie über die Dateiauswahl.</p><p class="muted">Die Originaldatei bleibt unverändert.</p></div><div id="paper" class="paper" hidden><img id="preview" alt="PDF-Seitenvorschau"><div id="overlays" aria-hidden="true"></div></div><div id="busy" class="busy" hidden>PDF wird verarbeitet …</div></div><footer><span id="status" role="status" aria-live="polite">Bereit</span><span>Teilprüfung · keine Druckfreigabe</span></footer></section>
+<div id="directBar" role="group" aria-label="Direkt in der PDF bearbeiten" hidden>
+<button id="directSelect" aria-pressed="false">↖ Objekt auswählen</button>
+<button id="directSample" aria-pressed="false" disabled>Pipette</button>
+<button id="directBleed">＋ Beschnitt hinzufügen</button>
+<span id="directHint" role="status">Für eine Farbänderung direkt ins Motiv klicken.</span>
+</div><div id="canvas" class="canvas"><div id="empty" class="empty"><div class="document-icon">PDF</div><h1>PDF öffnen</h1><p>Ziehe eine PDF-Datei hierher oder öffne sie über die Dateiauswahl.</p><p class="muted">Die Originaldatei bleibt unverändert.</p></div><div id="paper" class="paper" hidden><img id="preview" alt="PDF-Seitenvorschau"><div id="overlays" aria-hidden="true"></div></div><div id="busy" class="busy" hidden>PDF wird verarbeitet …</div></div><footer><span id="status" role="status" aria-live="polite">Bereit</span><span>Teilprüfung · keine Druckfreigabe</span></footer></section>
 <aside id="inspector">
 <nav id="tools" aria-label="Bearbeitungswerkzeuge" hidden>
 <button data-tool="pages">Seiten</button><button data-tool="bleed">Beschnitt</button>
@@ -18,7 +23,7 @@
 <div id="edgeResults" class="results" aria-live="polite"></div>
 <p class="small muted">Die Prüfung nimmt 100 Stichproben je Kante und meldet Text sowie kleinere Grafiken als mögliche Logos. Weißflächen und feine Details bitte visuell kontrollieren.</p>
 <p id="edgeMethod" class="small muted"></p>
-<label class="approval"><input id="bleedWorkingCopy" type="checkbox"> Nicht zertifizierte Arbeitskopie erlauben (PDF/X-Deklarationen und betroffene XMP-Daten entfernen).</label><button id="bleedPlan" class="button wide" disabled>Beschnitt planen</button><div id="bleedPlanSummary" class="results"></div><button id="bleedPreview" class="button wide" disabled>Vorher-Nachher-Vorschau</button><div id="bleedPreviewWrap" hidden><p id="bleedPreviewCaption" class="small muted"></p><img id="bleedPreviewImage" alt="Links Originalseite, rechts Seite mit Beschnittzugabe" style="width:100%;height:auto"><a id="bleedPreviewOpen" target="_blank" rel="noopener">Vorschau vergrößern</a></div><label id="bleedApprovalLabel" class="approval" hidden><input type="checkbox" id="bleedApprove"> Änderungen an einer Kopie bestätigen.</label><button id="bleedApply" class="button primary wide" disabled>Kopie + Beschnittprotokoll</button><p id="bleedStatus" class="small muted" role="status">Keine automatische Druckfreigabe.</p></details></section><section data-panel="impose" hidden><h2>Ausschießen</h2><details id="imposeDetails"><summary>Druckbogen erstellen</summary><label>Verfahren<select id="imposeMethod"><option value="step_repeat">Step &amp; Repeat</option><option value="cut_stack">Cut &amp; Stack · VDP</option><option value="gang">Sammelformen</option><option value="booklet">Broschüre · Rückstichheftung</option><option value="fold_signature">Offset-Falzbogen · Modell</option><option value="binding">Klebebindung / Fadenheftung</option><option value="manual">Individueller Ausschießeditor</option></select></label>
+<label class="approval"><input id="bleedWorkingCopy" type="checkbox"> Nicht zertifizierte Arbeitskopie erlauben (PDF/X-Deklarationen und betroffene XMP-Daten entfernen).</label><button id="bleedPlan" class="button wide" disabled>Beschnitt planen</button><button id="bleedCompareNow" class="button primary wide" disabled>Beschnitt im Bild vergleichen</button><div id="bleedPlanSummary" class="results"></div><button id="bleedPreview" class="button wide" disabled>Vorher-Nachher-Vorschau</button><div id="bleedPreviewWrap" hidden><p id="bleedPreviewCaption" class="small muted"></p><img id="bleedPreviewImage" alt="Links Originalseite, rechts Seite mit Beschnittzugabe" style="width:100%;height:auto"><a id="bleedPreviewOpen" target="_blank" rel="noopener">Vorschau vergrößern</a></div><label id="bleedApprovalLabel" class="approval" hidden><input type="checkbox" id="bleedApprove"> Änderungen an einer Kopie bestätigen.</label><button id="bleedApply" class="button primary wide" disabled>Kopie + Beschnittprotokoll</button><p id="bleedStatus" class="small muted" role="status">Keine automatische Druckfreigabe.</p></details></section><section data-panel="impose" hidden><h2>Ausschießen</h2><details id="imposeDetails"><summary>Druckbogen erstellen</summary><label>Verfahren<select id="imposeMethod"><option value="step_repeat">Step &amp; Repeat</option><option value="cut_stack">Cut &amp; Stack · VDP</option><option value="gang">Sammelformen</option><option value="booklet">Broschüre · Rückstichheftung</option><option value="fold_signature">Offset-Falzbogen · Modell</option><option value="binding">Klebebindung / Fadenheftung</option><option value="manual">Individueller Ausschießeditor</option></select></label>
 <details id="machineFields"><summary>Maschinen und Produktionsvorlagen</summary>
 <label>Maschinenprofil<select id="machineSelect"></select></label>
 <button type="button" class="button wide" id="machineApply">Profil übernehmen</button>
@@ -213,17 +218,18 @@
 <p class="muted small">Auf eine deckende Fläche, Kontur oder Schrift klicken. Die Pipette übernimmt CMYK und Grau direkt. RGB wird näherungsweise umgerechnet. Sonderfarben lassen sich als Zielplatte wählen.</p>
 <div id="objSample"></div>
 
-<label>Separation<select id="objChannel"><option value="tac">Farbauftrag</option></select></label>
+<details id="objPlates"><summary>Separationen und Farbauftrag</summary><label>Separation<select id="objChannel"><option value="tac">Farbauftrag</option></select></label>
 <label>Grenze in % <input id="objLimit" type="number" min="1" max="400" value="300"></label>
 <button id="objRender">Vorschau berechnen</button>
 <a id="objLarge" target="_blank" rel="noopener" hidden><img id="objImage" alt="Druckplattenvorschau"></a>
 <div id="objPeak"></div>
 <p class="muted small">Ghostscript-Simulation des Originals. Rot markiert Überschreitungen inklusive Sonderfarben. Schwarz zeigt volle Deckung auf Einzelplatten. Keine RIP-Freigabe.</p>
-<button id="objScan">Objekte im Dokument prüfen</button>
+</details><details id="objList"><summary>Objektliste und Filter</summary><button id="objScan">Objekte im Dokument prüfen</button>
 <div id="objInventory"></div>
 <label>Anzeige<select id="objFilter"><option value="all">Alle auf dieser Seite</option><option value="spot">Sonderfarben</option><option value="hair">Haarlinien</option><option value="op">Überdruckend</option></select></label>
 <select id="objMark" size="5" aria-label="Objektliste"></select>
-<div id="objInfo"></div>
+</details><div id="objInfo"></div>
+<div id="objSwatches" hidden><span>Original <i id="objOriginal"></i></span><span>CMYK-Ziel <i id="objTargetChip"></i></span></div>
 <label>Aktion oder Profil<select id="objAction">
 <option value="replace">Durch CMYK ersetzen</option>
 <option value="opacity">Deckkraft ändern</option>
@@ -240,12 +246,13 @@
 <label>Beim Öffnen<select id="objVisible"><option value="on">Einblenden</option><option value="off">Ausblenden</option></select></label>
 <p class="muted small">Dokumentweit. Druckregeln bleiben erhalten. Gesperrte und dynamische Ebenen sind ausgenommen.</p></div>
 <label id="objTargetLabel" hidden>Zielplatte auf derselben Seite<select id="objTarget"></select></label>
-<div id="objInk"><div class="dimensions"></div><p class="muted small">Zielwerte in %. Bei Sonderfarben den Vollton angeben. Rasterwerte werden linear übernommen, ohne ICC-Umrechnung.</p></div>
+<div id="objInk"><div class="dimensions"></div>
+<div id="inkPresets" aria-label="CMYK-Vorgaben"></div><small id="objColorNote" class="muted"></small><p class="muted small">Zielwerte in %. Bei Sonderfarben den Vollton angeben. Rasterwerte werden linear übernommen, ohne ICC-Umrechnung.</p></div>
 <label>Mindeststärke in pt<input id="objWidth" type="number" min="0.01" max="10" step="0.01" value="0.25"></label>
 <label>Bereich<select id="objScope"><option value="one">Ausgewähltes Objekt</option><option value="page">Aktuelle Seite</option><option value="all">Gesamtes Dokument</option></select></label>
 <p id="objRule" class="muted small"></p>
 <label><input type="checkbox" id="objCopy"> Arbeitskopie erlauben, ggf. PDF/X-Angaben und XMP entfernen</label>
-<button id="objPlan">Änderungen prüfen</button>
+<button id="objLive" class="primary" disabled>Änderung im Bild vergleichen</button><button id="objPlan">Änderungen prüfen</button>
 <div id="objSummary"></div><button id="objCompare" disabled>Vorher / Nachher vergleichen</button>
 <div id="objComparePanel" hidden>
 <label>Links vorher · rechts nachher<input id="objSplit" type="range" min="0" max="100" value="50"></label>

@@ -13,6 +13,7 @@ const methods={
   box_only:'Nur die BleedBox definieren. Erzeugt kein Motiv.'
 };
 function controls(){const {report,file}=currentPDF(),custom=$('bleedPages').value==='custom';$('bleedOverrides').hidden=!custom;$('bleedSetPage').disabled=busy||!report;$('bleedPlan').disabled=busy||!file||!report||(custom&&!Object.keys(overrides).length);$('edgeInspect').disabled=$('bleedPlan').disabled;
+$('bleedCompareNow').disabled=$('bleedPlan').disabled;
 $('edgeSafety').disabled=busy;
 $('edgeMethod').textContent=methods[$('bleedMode').value];
 $('bleedPreview').disabled=busy||!draft?.plan.actions.length;$('bleedApply').disabled=busy||!draft?.plan.actions.length||!$('bleedApprove').checked;for(const id of [...fields,'bleedMode','bleedPages','bleedWorkingCopy'])$(id).disabled=busy;}
@@ -99,14 +100,24 @@ $('edgeInspect').onclick=async()=>{
 controls();
 
 // A report shortcut can prepare a preview, never approve or write a file.
-document.addEventListener('preflight-bleed-preview',async({detail:mm})=>{
-  const original=currentPDF();
-  if(busy||!original.report||!(mm>0&&mm<=30))return;
+function setPageBleed(mm){
+  if(busy||!currentPDF().report)return false;
   clearDraft();
   $('bleedMode').value='mirror';
   $('bleedPages').value='current';
   $('bleedWorkingCopy').checked=false;
-  for(const id of fields)$(id).value=mm;
+  for(const id of fields)$(id).value=mm>0&&mm<=30?mm:'';
+  controls();
+  return true;
+}
+document.addEventListener('direct-bleed',({detail})=>setPageBleed(detail));
+document.addEventListener('preflight-bleed-preview',({detail})=>{
+  if(setPageBleed(detail))compareBleed();
+});
+$('bleedCompareNow').onclick=compareBleed;
+async function compareBleed(){
+  if(busy)return;
+  const original=currentPDF();
   const unchanged=()=>currentPDF().report===original.report&&currentPDF().page===original.page;
   await runPlan();
   if(!unchanged())return;
@@ -114,4 +125,4 @@ document.addEventListener('preflight-bleed-preview',async({detail:mm})=>{
   if(unchanged()&&$('bleedDetails').getClientRects().length){
     $($('bleedPreviewWrap').hidden?'bleedStatus':'bleedPreviewWrap').scrollIntoView({block:'center'});
   }
-});
+}

@@ -40,7 +40,14 @@ function controls(){press.controls(busy);machine.controls(busy);const {file,repo
   $('imposeDuplexNote').textContent=bind?'Wendeachse gemäß Druckmaschine wählen. Lagen nacheinander sammeln.':fold?'Wendeachse gemäß Druckmaschine wählen. Falzfolge bezieht sich auf das ungedrehte Modellraster.':book?'Wendeachse gemäß Druckmaschine wählen. Bundzuwachs und Register am gefalzten Muster prüfen.':gang?'Vorder- und Rückseite je Auftrag angeben.':cut?'Je zwei aufeinanderfolgende PDF-Seiten bilden einen Datensatz: Vorderseite, Rückseite. X positiv rechts, Y positiv oben.':'X positiv nach rechts, Y positiv nach oben auf dem Widerdruck. Gemeinsame Form: Raster und Nutzenlimit gelten pro Hälfte.';
   $('imposeDuplexFields').hidden=duplex==='single';$('imposeOffsets').hidden=duplex!=='separate';$('imposeCropFields').hidden=!$('imposeCrop').checked;$('imposeBackPage').max=report?.page_count||1000;$('imposeSide').disabled=busy;$('imposeGrid').hidden=!grid||gang||manual;$('imposeLimitWrap').hidden=grid||gang||manual;$('imposeRotation').options[0].disabled=grid&&!gang;if(grid&&!gang&&$('imposeRotation').value==='auto')$('imposeRotation').value='0';
   $('imposePlan').disabled=busy||!file||!report;$('imposePreview').disabled=busy||!draft;$('imposeApply').disabled=busy||!draft||!$('imposeApprove').checked;
-  const g=report?.pages?.[page-1]?.boxes?.TrimBox;$('imposeSource').textContent=bind?(report?report.page_count+' PDF-Seiten · Buchblock':'PDF in Lesereihenfolge öffnen.'):fold?(report?report.page_count+' PDF-Seiten · Falzbogenmodell':'PDF in Lesereihenfolge öffnen.'):book?(report?report.page_count+' PDF-Seiten · Rückstichheftung':'PDF in Lesereihenfolge öffnen.'):gang?(report?report.page_count+' PDF-Seiten verfügbar':'PDF öffnen oder mehrere PDFs zusammenstellen.'):cut?(report?report.page_count+' PDF-Seiten · bereits personalisierte Druckdaten':'Mehrseitige personalisierte PDF öffnen.'):g?('Seite '+page+' · '+g.size_mm.map(number).join(' × ')+' mm'+(g.source==='defined'?'':' · TrimBox fehlt')) :'Aktuelle PDF-Seite als Nutzen.';ensureJobs();importControls();for(const n of $('gangJobs').querySelectorAll('input,select,button'))n.disabled=busy;$('gangAddJob').disabled=busy||gangJobs.length>=24;if(manual)manualEditor.refresh(busy);sheetAdvice();}
+  const g=report?.pages?.[page-1]?.boxes?.TrimBox;$('imposeSource').textContent=bind?(report?report.page_count+' PDF-Seiten · Buchblock':'PDF in Lesereihenfolge öffnen.'):fold?(report?report.page_count+' PDF-Seiten · Falzbogenmodell':'PDF in Lesereihenfolge öffnen.'):book?(report?report.page_count+' PDF-Seiten · Rückstichheftung':'PDF in Lesereihenfolge öffnen.'):gang?(report?report.page_count+' PDF-Seiten verfügbar':'PDF öffnen oder mehrere PDFs zusammenstellen.'):cut?(report?report.page_count+' PDF-Seiten · bereits personalisierte Druckdaten':'Mehrseitige personalisierte PDF öffnen.'):g?('Seite '+page+' · '+g.size_mm.map(number).join(' × ')+' mm'+(g.source==='defined'?'':' · TrimBox fehlt')) :'Aktuelle PDF-Seite als Nutzen.';ensureJobs();importControls();for(const n of $('gangJobs').querySelectorAll('input,select,button'))n.disabled=busy;$('gangAddJob').disabled=busy||gangJobs.length>=24;if(manual)manualEditor.refresh(busy);sheetAdvice();
+  $('saveSheet').disabled=busy||!draft;
+  $('bleedCaption').textContent=draft?.zero?'Vorgabe (Bogen ohne Beschnitt)':'Beschnitt je Seite (mm)';
+  $('imposePlan').hidden=!$('sheetHelp').hidden||!!draft;
+  $('imposePreview').hidden=!draft||!$('imposePreviewWrap').hidden;
+  $('imposeApply').hidden=!draft;
+  $('imposeW').parentElement.parentElement.hidden=$('imposePreset').value!=='custom';
+}
 function clearPreview(){if(url)URL.revokeObjectURL(url);url=null;$('imposePreviewImage').removeAttribute('src');$('imposePreviewOpen').removeAttribute('href');$('imposePreviewWrap').hidden=true;}
 function reset(){status('');draft=null;clearPreview();$('imposeSide').replaceChildren(new Option('Schöndruck','1'),new Option('Widerdruck','2'));$('imposeSide').value='1';$('imposeSideWrap').hidden=true;$('imposeSummary').replaceChildren();$('imposeLayoutWrap').hidden=true;$('imposeFormStats').hidden=true;$('imposeApprove').checked=false;$('imposeApprovalLabel').hidden=true;controls();}
 function options(){const v=id=>{const el=$(id);if(!el.checkValidity())throw Error('Ungültiger Wert: '+el.parentElement.textContent);return el.value;};
@@ -69,7 +76,7 @@ function draw(plan){const side=plan.sides[Number($('imposeSide').value)-1]||plan
 async function post(stage,request,file){const data=new TextEncoder().encode(JSON.stringify(request)),header=new DataView(new ArrayBuffer(4));header.setUint32(0,data.byteLength);const r=await fetch('/api/impose-'+stage,{method:'POST',headers:{'Content-Type':'application/x-printpilot-impose'},body:new Blob([header,data,file])});if(!r.ok){const e=await r.json();throw Error(e.error||'Ausschießen fehlgeschlagen.');}return r;}
 function same(d){const c=currentPDF();return c.file===d.file&&c.report?.source_sha256===d.source&&(['cut_stack','gang','booklet','fold_signature','binding','manual'].includes(d.request.options.mode)||c.page===d.request.options.page);}
 for(const id of ids)$(id).addEventListener('change',()=>{if(id==='imposePreset'&&$('imposePreset').value!=='custom'){const [w,h]=$('imposePreset').value.split(',');$('imposeW').value=w;$('imposeH').value=h;}if(id==='imposeW'||id==='imposeH')$('imposePreset').value='custom';if(id==='imposeDuplex'||id==='imposeMethod')renderJobs();if(id==='bookCover'&&!$('bookCover').checked){$('imposeStart').value='1';$('imposeEnd').value=String(currentPDF().report?.page_count||1);$('bookPadding').value='before_last';}if(id==='bookCover'&&$('bookCover').checked&&currentPDF().report?.page_count>=5){const n=currentPDF().report.page_count;$('bookC1').value='1';$('bookC2').value='2';$('bookC3').value=String(n-1);$('bookC4').value=String(n);$('imposeStart').value='3';$('imposeEnd').value=String(n-2);$('bookPadding').value='end';}reset();});
-$('imposeApprove').addEventListener('change',controls);$('imposeSide').addEventListener('change',()=>{clearPreview();if(draft)draw(draft.plan);});$('imposeDetails').addEventListener('toggle',controls);
+$('imposeApprove').addEventListener('change',controls);$('imposeSide').addEventListener('change',()=>{clearPreview();if(draft){draw(draft.plan);$('imposeApprove').checked=false;showSheet();}});$('imposeDetails').addEventListener('toggle',controls);
 document.addEventListener('pdf-report-changed',()=>{const {file,report,page}=currentPDF();const changed=!identity||identity.file!==file||identity.sha!==report?.source_sha256;if(changed){if(identity?.file&&identity.file!==file)press.clearJob();$('bookCover').checked=false;$('bindCover').checked=false;gangJobs=[];renderJobs();$('imposeStart').value='1';$('imposeEnd').value=String(report?.page_count||1);reset();}else if(identity.page!==page&&$('imposeMethod').value==='step_repeat')reset();identity={file,sha:report?.source_sha256,page};controls();});
 let helpKey='';
 function sheetAdvice(){
@@ -77,6 +84,7 @@ function sheetAdvice(){
  const panel=$('sheetHelp');
  panel.hidden=true;
  if(!report){helpKey='';return;}
+ if(draft)return;
  let info,config;
  try{config=options();info=sheetSources(report,config);}catch{return;}
  const {missing,short}=info;
@@ -101,9 +109,9 @@ function sheetAdvice(){
  $('sheetReason').textContent=missing.length?
    (missing.length===1?'Seite '+missing[0].page+' hat':missing.length+' Seiten haben')+' keine TrimBox. Sichtbereich '+formats.slice(0,3).join(' / ')+(formats.length>3?' …':'')+'.':
    'Der angeforderte Beschnitt ist nicht vollständig ausgewiesen.';
- const scope=config.cover||config.cover_pages?'Alle Nutzen einschließlich Umschlag':config.jobs?'Alle Aufträge dieser Sammelform':'Alle Nutzen dieses Bogens';
- $('sheetBleed').textContent=short.length?scope+' werden mit 0 mm Beschnitt berechnet. Bei randabfallenden Motiven zuerst den Beschnitt prüfen.':'';
- $('sheetContinue').textContent=short.length?'Ohne Beschnitt berechnen':'Format übernehmen und berechnen';
+ const scope=config.cover||config.cover_pages?'Alle Nutzen einschließlich Umschlag':config.jobs?'Alle Aufträge dieser Sammelform':'Alle Nutzen';
+ $('sheetBleed').textContent=short.length?scope+' mit 0 mm Beschnitt. Für randabfallende Motive zuerst Beschnitt ergänzen.':'';
+ $('sheetContinue').textContent=short.length?'Vorschau ohne Beschnitt':'Format übernehmen und anzeigen';
  $('sheetKeep').hidden=!short.length||!missing.length||!custom||
    short.some(n=>report.pages[n-1].boxes.BleedBox.source!=='defined');
  for(const id of ['sheetChoice','sheetW','sheetH','sheetContinue','sheetKeep'])$(id).disabled=busy;
@@ -116,6 +124,8 @@ async function sendEdit(stage,params,file){
 function explain(error){
  const msg=error.message;
  if(/bleed|BleedBox/i.test(msg))return 'Beschnitt fehlt oder reicht nicht aus. Bitte die Beschnittzugabe prüfen oder ohne Beschnitt rechnen.';
+ if(/requested grid does not fit/i.test(msg))return 'Das Raster passt nicht auf den Druckbogen.';
+ if(/no complete use fits/i.test(msg))return 'Der Nutzen ist größer als die verfügbare Druckfläche.';
  if(/trimbox sizes|matching displayed|matching trim/i.test(msg))return 'Die Endformate passen nicht zusammen. Bitte die Maße der verwendeten Seiten vergleichen.';
  if(/unsupported (page|document) feature/i.test(msg))return 'Diese PDF enthält nicht unterstützte Elemente. Bitte eine Druck-PDF ohne interaktive Elemente exportieren. '+msg.split(':').pop();
  if(/explicit valid TrimBox/i.test(msg))return 'Die Seitenrahmen sind widersprüchlich. Bitte Endformat und Sichtbereich prüfen.';
@@ -156,7 +166,7 @@ async function calculate(choice){
    if(currentPDF().report!==report)return;
    const request={source:copy.source,options:o};
    const response=await post('plan',request,copy.file),data=await response.json();
-   const d={file,source:report.source_sha256,working:copy.file,request,...data};
+   const d={file,source:report.source_sha256,working:copy.file,request,zero,...data};
 if(!same(d))return;draft=d;const p=d.plan,rot=p.placements.filter(i=>i.rotation%180===90).length;const summary=$('imposeSummary');const line=document.createElement('p');line.textContent=p.kind==='manual'?p.count+' individuelle Nutzen · '+p.sheet_count+' Druckbogen · '+number(p.trim_utilization_percent)+' % Endformatfläche':p.kind==='binding'?p.logical_page_count+' Seiten · '+p.section_count+' Lagen ('+p.section_sizes.join(' + ')+') · Rücken '+number(p.spine_mm)+' mm'+(p.spine_estimated?' (geschätzt)':'')+' · '+p.blank_pages_added+' Leerseiten · '+p.sheet_count+' Druckbogen':p.kind==='fold_signature'?p.signature_count+' Falzbogen à '+p.pages_per_signature+' Seiten · '+p.blank_pages_added+' Leerseiten · '+p.sheet_count+' Druckbogen':p.kind==='booklet'?p.logical_page_count+' Seiten · '+p.nested_sheet_count+' gefalzte Bogen · '+p.blank_pages_added+' Leerseiten · '+p.sheet_count+' Druckbogen (Auflage)':p.kind==='gang'?p.total_quantity+' Exemplare · '+p.form_count+' Druckformen · '+p.sheet_count+' Bogen · '+number(p.trim_utilization_percent)+' % Ø Endformatfläche':p.kind==='cut_stack'?p.record_count+' Datensätze · '+p.count+' Nutzen/Bogen · '+p.sheet_count+' Bogen · '+p.batches.length+' Schneidestapel · '+p.blank_slots+' leere Nutzen':p.count+' Nutzen · '+number(p.trim_utilization_percent)+' % Endformatfläche · '+rot+' gedreht';summary.append(line);
  if(missing.length||zero){
    const applied=document.createElement('p');
@@ -170,9 +180,24 @@ if(!same(d))return;draft=d;const p=d.plan,rot=p.placements.filter(i=>i.rotation%
  $('imposeSummary').scrollIntoView({block:'start'});
  }catch(e){status(explain(e),true);$('imposeStatus').scrollIntoView({block:'center'});}
  finally{busy=false;controls();}
+ if(draft&&document.body.dataset.tool==='impose')await showSheet();
 }
-$('imposePreview').addEventListener('click',async()=>{const d=draft;if(!d||!same(d))return;clearPreview();busy=true;controls();status('Druckbogen wird temporär gerendert …');try{const r=await post('preview',{...d.request,token:d.token,preview_side:Number($('imposeSide').value)},d.working),blob=await r.blob();if(draft!==d||!same(d))return;url=URL.createObjectURL(blob);$('imposePreviewImage').src=url;$('imposePreviewOpen').href=url;$('imposePreviewWrap').hidden=false;status('PDF-Bogenvorschau bereit.');}catch(e){status(e.message,true);}finally{busy=false;controls();}});
-$('imposeApply').addEventListener('click',async()=>{const d=draft;if(!d||!same(d)||!$('imposeApprove').checked)return;busy=true;controls();status('PDF-Druckbogen wird erzeugt und nachgeprüft …');try{const r=await post('apply',{...d.request,token:d.token,approve:true},d.working),blob=await r.blob();if(draft!==d||!same(d))return;const link=document.createElement('a'),u=URL.createObjectURL(blob);link.href=u;link.download=d.file.name.replace(/\.pdf$/i,'')+(d.plan.kind==='manual'?'-individuell.zip':d.plan.kind==='binding'?'-buchbindung.zip':d.plan.kind==='fold_signature'?'-falzmodell.zip':d.plan.kind==='booklet'?'-broschuere.zip':d.plan.kind==='gang'?'-sammelformen.zip':d.plan.kind==='cut_stack'?'-cut-stack.zip':'-druckbogen.zip');document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);reset();status('Druckbogen als ZIP erstellt. Nachprüfung rechts.');await reviewCopy(d.file,blob,'Druckbogen',{sheet:true});}catch(e){status(e.message,true);}finally{busy=false;controls();}});
+$('backSource').onclick=()=>{$('imposePreviewWrap').hidden=true;controls();};
+$('imposePreview').addEventListener('click',showSheet);
+async function showSheet(){const d=draft;if(!d||!same(d))return;clearPreview();busy=true;controls();status('Druckbogen wird temporär gerendert …');try{const r=await post('preview',{...d.request,token:d.token,preview_side:Number($('imposeSide').value)},d.working),blob=await r.blob();if(draft!==d||!same(d))return;url=URL.createObjectURL(blob);$('imposePreviewImage').src=url;$('imposePreviewOpen').href=url;$('sheetCaption').textContent=$('imposeSide').selectedOptions[0].textContent+(d.zero?' · 0 mm Beschnitt':'')+' · '+(d.plan.output_page_count??d.plan.sides.length)+((d.plan.output_page_count??d.plan.sides.length)===1?' Seite':' Seiten');
+ await $('imposePreviewImage').decode();
+ if(draft!==d||!same(d))return;
+ $('imposePreviewWrap').hidden=false;
+ status('Vorschau prüfen und unter dem Bogen speichern.');
+ }catch(e){status(e.message,true);}finally{busy=false;controls();}}
+
+$('saveSheet').onclick=()=>exportSheet(true);
+$('imposeApply').onclick=()=>exportSheet(false);
+async function exportSheet(fromPreview){
+ const d=draft;
+ if(busy||!d||!same(d))return;
+ if(fromPreview?($('imposePreviewWrap').hidden||!url):!$('imposeApprove').checked)return;
+ busy=true;controls();status('PDF-Druckbogen wird erzeugt und nachgeprüft …');try{const r=await post('apply',{...d.request,token:d.token,approve:true},d.working),blob=await r.blob();if(draft!==d||!same(d))return;const link=document.createElement('a'),u=URL.createObjectURL(blob);link.href=u;link.download=d.file.name.replace(/\.pdf$/i,'')+(d.plan.kind==='manual'?'-individuell.zip':d.plan.kind==='binding'?'-buchbindung.zip':d.plan.kind==='fold_signature'?'-falzmodell.zip':d.plan.kind==='booklet'?'-broschuere.zip':d.plan.kind==='gang'?'-sammelformen.zip':d.plan.kind==='cut_stack'?'-cut-stack.zip':'-druckbogen.zip');document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);reset();status('Druckbogen als ZIP erstellt. Nachprüfung rechts.');await reviewCopy(d.file,blob,'Druckbogen',{sheet:true});}catch(e){status(e.message,true);}finally{busy=false;controls();}}
 $('gangAddJob').addEventListener('click',()=>{if(gangJobs.length>=24)return;const used=new Set(gangJobs.flatMap(j=>[j.page,j.back_page]));let p=1;while(used.has(p))p++;gangJobs.push(defaultJob(gangJobs.length+1,p));renderJobs();reset();});
 $('gangImportFiles').addEventListener('change',importControls);$('gangImportApprove').addEventListener('change',importControls);
 $('gangImport').addEventListener('click',async()=>{const files=Array.from($('gangImportFiles').files),previous=currentPDF().file;if(files.length<2||files.length>24||!$('gangImportApprove').checked)return;

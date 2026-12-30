@@ -77,3 +77,13 @@ test('read the expected output only and reject damaged downloads',async()=>{
  await assert.rejects(resultEntry(new Blob([data]),'corrected.pdf'));
  await assert.rejects(resultEntry(new Blob(['bad']),'corrected.pdf'));
 });
+import {operatorTasks,taskTitle} from './web/preflight_help.mjs';
+test('operator sees one task per issue and can reach every affected page',()=>{
+ const trim={severity:'error',page:1,code:'TRIMBOX_MISSING'};
+ const font={severity:'error',page:1,code:'FONT_NOT_EMBEDDED',font:'/Helvetica'};
+ const tasks=operatorTasks(groupFindings([font,trim,{...trim,page:2},font,{...font,font:'/Bold'}]));
+ assert.deepEqual(tasks.map(t=>t.count),[2,2,1]);
+ assert.deepEqual(tasks[0].entries.map(f=>f.page),[1,2]);
+ assert.equal(taskTitle(tasks[0].entries[0]),'Endformat fehlt');
+ assert.match(taskTitle(tasks[1].entries[0]),/Helvetica/);
+});

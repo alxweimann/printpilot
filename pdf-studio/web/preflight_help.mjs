@@ -187,7 +187,7 @@ export function reviewText(before,after){
   if(!after.preflight)return 'Seitengeometrie erneut geprüft. Keine Farb- oder Schriftprüfung.';
   const pf=after.preflight;
   const count=p=>{
-    const groups=groupFindings(p.findings);
+    const groups=operatorTasks(groupFindings(p.findings));
     return ['error','warning'].map(level=>groups.filter(g=>g.severity===level).length);
   };
   const [red,yellow]=count(pf);
@@ -196,4 +196,39 @@ export function reviewText(before,after){
   const previous=comparable?count(old):[];
   const value=(i,n)=>comparable&&previous[i]!==n?previous[i]+' → '+n:n;
   return (pf.report_truncated?'Bericht unvollständig. ':'')+'Kritisch '+value(0,red)+' · Prüfen '+value(1,yellow);
+}
+
+// A task is one operator decision. Keep page-level findings for navigation,
+// corrections and before/after counts.
+export function operatorTasks(groups){
+  const tasks=new Map();
+  for(const finding of groups){
+    const {severity,code,message,font,family,ppi}=finding;
+    const key=JSON.stringify([severity,code,message,font,family,ppi]);
+    if(!tasks.has(key))tasks.set(key,{severity,code,entries:[],count:0});
+    const task=tasks.get(key);
+    task.entries.push(finding);
+    task.count+=finding.occurrences;
+  }
+  const priority=['TRIMBOX_MISSING','TRIMBOX_OUTSIDE_CROPBOX','TRIMBOX_OUTSIDE_BLEEDBOX','FORMAT_OUTSIDE_TOLERANCE','BLEEDBOX_MISSING','BLEED_BOX_TOO_SMALL'];
+  const rank=t=>priority.includes(t.code)?priority.indexOf(t.code):priority.length;
+  return [...tasks.values()].sort((a,b)=>lights[a.severity].rank-lights[b.severity].rank||rank(a)-rank(b));
+}
+export function taskTitle(f){
+  const title={
+    TRIMBOX_MISSING:'Endformat fehlt',
+    BLEEDBOX_MISSING:'Beschnitt ist nicht definiert',
+    BLEED_BOX_TOO_SMALL:'Beschnitt ist zu klein',
+    FONT_NOT_EMBEDDED:'Schrift nicht eingebettet',
+    RGB_COLOR:'RGB-Farben im Dokument',
+    ICC_OUTPUT_INTENT_MISSING:'Ausgabeprofil fehlt',
+    LOW_IMAGE_RESOLUTION:'Bildauflösung zu niedrig',
+    SPOT_COLOR:'Sonderfarbe prüfen',
+    NOMINAL_TAC_HIGH:'Farbauftrag zu hoch',
+    PDFX_NOT_VERIFIED:'PDF/X noch ungeprüft',
+    CONTENT_SCAN_INCOMPLETE:'Prüfung unvollständig',
+    FORMAT_OUTSIDE_TOLERANCE:'Endformat weicht vom Auftrag ab'
+  }[f.code]||f.message;
+  const detail=f.font||f.ppi?.join(' × ')||f.family;
+  return title+(detail?' · '+String(detail).replace(/^\//,'').replace(/^Separation:\//,'')+(f.ppi?' ppi':''):'');
 }

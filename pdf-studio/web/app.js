@@ -1,4 +1,4 @@
-import {lights,remedy,groupFindings,resultEntry,reviewText} from './preflight_help.mjs';
+import {operatorTasks,taskTitle,lights,remedy,groupFindings,resultEntry,reviewText} from './preflight_help.mjs';
 import {normalizedPoint} from './overlay.mjs';
 const $ = id => document.getElementById(id);
 const colors = {MediaBox:'#a5afc3',CropBox:'#a9a0ff',TrimBox:'#20a66b',BleedBox:'#e85c5c',ArtBox:'#db9e24'};
@@ -26,6 +26,9 @@ let tool=null;
 function openTool(name){
   if(name&&!matchesProfile())return;
   tool=name;
+  $('taskContext').hidden=true;
+  inspector.querySelector('.activeTask')?.classList.remove('activeTask');
+  document.body.dataset.tool=name||'';
   dock.hidden=!name;
   for(const button of $('tools').querySelectorAll('[data-tool]')){
     button.setAttribute('aria-pressed',String(button.dataset.tool===name));
@@ -36,6 +39,15 @@ function openTool(name){
   const details={impose:'imposeDetails',actions:'actPanel',color:'iccDetails'}[name];
   if(details)$(details).open=true;
   document.dispatchEvent(new CustomEvent('studio-tool',{detail:name}));
+  const instructions={
+    impose:'Bogenformat und Druckart wählen. Dann die Vorschau erstellen.',
+    bleed:'Beschnitt in mm festlegen und die Kanten in der Vorschau prüfen.',
+    pages:'Seitenaktion auswählen und die vorgeschlagenen Änderungen prüfen.',
+    color:'Passende Profile wählen und die Farbänderungen prüfen.',
+    actions:'Aktionsliste und Dateien wählen. Zuerst den Probelauf prüfen.',
+    objects:'Zum Bearbeiten ein Objekt direkt im PDF anklicken.'
+  };
+  $('directHint').textContent=instructions[name]||'Rechts eine Meldung öffnen oder links ein Werkzeug wählen.';
   if(name==='bleed'){
     const missing=report.pages[page-1]?.boxes?.TrimBox?.source!=='defined';
     $('bleedPrerequisite').hidden=!missing;
@@ -59,12 +71,17 @@ function matchesProfile(){
 function updateFreshness(){
   const stale=report&&!matchesProfile();
   const ready=!!report&&!stale;
+  $('check').textContent=stale?'Jetzt prüfen':'Erneut prüfen';
+  $('check').classList.toggle('primary',!!stale);
+  $('check').hidden=!file;
+  $('inspector').classList.toggle('waiting',!file);
   $('profileChanged').hidden=!stale;
   $('directBar').hidden=!ready;
   for(const b of $('tools').children)if(b.id!=='directSample')b.disabled=!ready;
   $('tools').inert=!ready;
   for(const section of inspector.querySelectorAll('[data-panel="report"]'))section.hidden=!!stale;
   if(!ready&&tool)openTool(null);
+  if(ready&&!tool)$('directHint').textContent='Rechts die erste Meldung bearbeiten oder links ein Werkzeug wählen.';
   if(ready)$('bleedPrerequisite').hidden=report.pages[page-1]?.boxes?.TrimBox?.source==='defined';
 }
 const settingsPanel=$('profile').closest('section');
@@ -97,11 +114,13 @@ function choose(id,value){
 }
 function reveal(id){
   const element=$(id);
+  for(let parent=element.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
   element.scrollIntoView({block:'center'});
   element.focus({preventScroll:true});
 }
 async function resolveFinding(f,action){
   const original=report;
+  if(tool==='impose')openTool(null);
   if(!matchesProfile()){openTool(null);return;}
   if(f.page&&page!==f.page)await move(f.page-page);
   if(original!==report||(f.page&&page!==f.page)||!matchesProfile())return;
@@ -162,17 +181,17 @@ async function resolveFinding(f,action){
 }
 
 function drawFindings(target,pf){
-  const sorted=groupFindings(pf.findings);
+  const sorted=operatorTasks(groupFindings(pf.findings));
   const totals=sorted.reduce((a,f)=>{a[f.severity]=(a[f.severity]||0)+1;return a;},{});
   const summary=el('div',null,'pf-summary');
   summary.setAttribute('role','group');
   summary.setAttribute('aria-label','Befunde filtern');
-  const label=el('strong',sorted.length+' Befundgruppen · '+pf.findings.length+' Fundstellen','pf-label');
+  const label=el('strong',totals.error?'Vor dem Druck korrigieren':totals.warning?'Bitte vor dem Druck prüfen':'Keine kritischen Befunde gemeldet','pf-label');
   const filters=el('div',null,'pf-filters');
   summary.append(label,filters);
   target.append(summary);
   if(pf.report_truncated)target.append(el('div','Berichtsgrenze erreicht. Ergebnis unvollständig.','result'));
-  target.append(el('p','Grün = Hinweis ohne direkten Handlungsbedarf laut Profil. Teilprüfung, keine Druckfreigabe.','small muted'));
+  target.append(el('p','Farbe wählen, um Meldungen zu filtern','small muted'));
   const all=el('button','Alle anzeigen','pf-all');
   all.hidden=true;
   target.append(all);
@@ -203,44 +222,80 @@ function drawFindings(target,pf){
   function append(){
     const end=Math.min(items.length,index+30);
     for(;index<end;index++){
-      const f=items[index],row=el('div',null,'result pf-row pf-'+f.severity);
-      const detail=f.font||(f.ppi?f.ppi.map(fmt).join(' × ')+' ppi':f.family||'');
-      const heading=el('div',null,'pf-heading');
-      heading.append(el('strong',lights[f.severity].label));
-      if(f.occurrences>1)heading.append(el('span',f.occurrences+' ×'));
-      if(f.page){
-        const jump=el('button','Seite '+f.page,'pf-jump');
-        jump.onclick=async()=>{
-          if(f.page!==page)await move(f.page-page);
-          if(matchMedia('(max-width:800px)').matches)$('canvas').scrollIntoView();
-        };
-        heading.append(jump);
-      }else heading.append(el('span','Dokument'));
-      const [advice,caption,action]=remedy(f,report);
-      row.append(heading,el('div',(issueText[f.code]||f.message)+(detail?' '+detail:'')),el('p',advice,'pf-advice'));
-      if(action){
-        const fix=el('button',caption,'pf-fix');
-        fix.onclick=()=>resolveFinding(f,action);
-        row.append(fix);
+      const task=items[index],entries=task.entries;
+      const row=el('details',null,'task pf-'+task.severity);
+      const heading=el('summary');
+      const count=entries.length>1?entries.length+' Seiten':entries[0].page?'Seite '+entries[0].page:'Dokument';
+      heading.append(el('span',lights[task.severity].label+' · '+count+(task.count>1?' · '+task.count+' Treffer':''),'taskMeta'),el('strong',taskTitle(entries[0])));
+      const body=el('div',null,'taskBody');
+      row.append(heading,body);
+      let at=Math.max(0,entries.findIndex(f=>f.page===page));
+      function show(){
+        const f=entries[at],p=report.pages[f.page-1];
+        const [advice,caption,action]=remedy(f,report);
+        body.replaceChildren();
+        if(entries.length>1){
+          const select=el('select');
+          select.setAttribute('aria-label','Betroffene Seite');
+          entries.forEach((v,i)=>select.append(new Option('Seite '+v.page+' · '+v.occurrences+' Treffer',i,false,i===at)));
+          select.onchange=async()=>{
+            at=Number(select.value);
+            const n=entries[at].page;
+            if(tool==='impose')openTool(null);
+            if(n!==page)await move(n-page);
+            if(row.isConnected)show();
+          };
+          body.append(select);
+        }
+        let text=advice,label=caption;
+        if(f.code==='TRIMBOX_MISSING'&&p?.boxes){
+          const mm=p.boxes.CropBox.size_mm.map(n=>Number(n).toLocaleString('de-DE',{maximumFractionDigits:2})).join(' × ');
+          text='Der sichtbare Bereich misst '+mm+' mm. Prüfe, ob das dem bestellten Endformat entspricht. Schnittmarken und Beschnitt gehören nicht dazu.';
+          label='Endformat festlegen';
+        }
+        if(action==='mirror')label='Beschnitt in der Vorschau prüfen';
+        if(action==='rgb')label='CMYK-Profile wählen';
+        body.append(el('p',text));
+        if(action){
+          const fix=el('button',label,'primary wide');
+          fix.onclick=async()=>{
+            await resolveFinding(f,action);
+            if(tool&&row.isConnected){
+              row.classList.add('activeTask');
+              $('taskContext').textContent=taskTitle(f)+(f.page?' · Seite '+f.page:'');
+              $('taskContext').hidden=false;
+            }
+          };
+          body.append(fix);
+        }else if(['FONT_NOT_EMBEDDED','CONTENT_SCAN_INCOMPLETE','LOW_IMAGE_RESOLUTION'].includes(f.code)){
+          const replace=el('button','Neu exportierte PDF prüfen','wide');
+          replace.onclick=()=>$('file').click();
+          body.append(replace);
+        }
+        if(f.page&&page!==f.page){
+          const jump=el('button','Seite '+f.page+' anzeigen','taskLink');
+          jump.onclick=async()=>{if(tool==='impose')openTool(null);await move(f.page-page);if(row.isConnected)show();};
+          body.append(jump);
+        }
       }
-      if(!action&&['FONT_NOT_EMBEDDED','CONTENT_SCAN_INCOMPLETE','LOW_IMAGE_RESOLUTION'].includes(f.code)){
-        const replace=el('button','Neu exportierte PDF prüfen','pf-fix');
-        replace.onclick=()=>$('file').click();
-        row.append(replace);
-      }
+      row.ontoggle=()=>{
+        if(!row.open)return;
+        for(const other of list.querySelectorAll('details[open]'))if(other!==row)other.open=false;
+        show();
+      };
       list.append(row);
+      if(index===0&&task.severity!=='info'){row.open=true;show();}
     }
     more.hidden=index===items.length;
-    more.textContent='Weitere Befunde ('+(items.length-index)+')';
+    more.textContent='Weitere Meldungen ('+(items.length-index)+')';
   }
   more.onclick=append;
   append();
 }
-
 async function inspect(reset=false){if(!file)return;$('review').hidden=true;reviewId++;let query;try{query=targetQuery();}catch(e){showStatus(e.message,true);return;}clearEdit();report=null;drawReport();const ctx=begin();clearImage();$('empty').hidden=true;try{const response=await request('/api/inspect'+query,ctx.signal);const data=await response.json();if(ctx.id!==version)return;checkedQuery=query;report=data;selectedObject=null;clearEdit();if(reset)page=1;page=Math.min(page,report.page_count);drawReport();if(matchesProfile()){$('settings').open=false;inspector.scrollTop=0;}await loadPreview(ctx);}catch(e){if(ctx.id===version&&e.name!=='AbortError'){report=null;drawReport();openTool(null);$('empty').hidden=false;showStatus(e.message,true);}}finally{if(ctx.id===version)controls(false);}}
 export async function selectFile(selected,startPage=1){if(!selected)return;reviewId++;$('review').hidden=true;document.dispatchEvent(new CustomEvent('pdf-file-selected',{detail:selected}));controller?.abort();version++;clearImage();report=null;selectedObject=null;clearEdit();page=startPage;file=null;openTool(null);$('filename').textContent='Kein Dokument geöffnet';drawReport();if(selected.size===0||selected.size>100*1024*1024){$('empty').hidden=false;controls(false);showStatus('Datei fehlt oder überschreitet 100 MiB.',true);return;}file=selected;$('filename').textContent=selected.name;await inspect(false);}
 async function loadPreview(ctx){const current=report?.pages[page-1];if(!current?.boxes){clearImage();showStatus('Keine Vorschau: ungültige Seitengeometrie.',true);return;}let response;try{response=await request('/api/preview?page='+page,ctx.signal);const blob=await response.blob();if(ctx.id!==version)return;clearImage();imageURL=URL.createObjectURL(blob);$('preview').src=imageURL;await $('preview').decode();if(ctx.id!==version)return;$('paper').hidden=false;$('empty').hidden=true;resize();showStatus(`${report.page_count} Seite${report.page_count===1?'':'n'} · PDF ${report.pdf_version.replace('%PDF-','')}`);drawOverlays();}catch(e){if(ctx.id===version&&e.name!=='AbortError'){clearImage();showStatus(e.message,true);}}}
-async function move(delta){if(!report||page+delta<1||page+delta>report.page_count)return;const ctx=begin();page+=delta;if(tool==="trim")setupTrim();selectedObject=null;clearEdit();clearImage();drawReport();controls(true);try{await loadPreview(ctx);}finally{if(ctx.id===version)controls(false);}}
+async function move(delta){if(!report||page+delta<1||page+delta>report.page_count)return;const ctx=begin();page+=delta;$('taskContext').hidden=true;inspector.querySelector('.activeTask')?.classList.remove('activeTask');if(tool==="trim")setupTrim();selectedObject=null;clearEdit();clearImage();drawReport();controls(true);try{await loadPreview(ctx);}finally{if(ctx.id===version)controls(false);}}
 
 let renderedReport;
 function drawPreflight(){if(report===renderedReport)return;renderedReport=report;const root=$('preflight');root.replaceChildren();
@@ -385,18 +440,6 @@ function reviewBanner(title,body,save=false){
 }
 $('reviewSave').onclick=()=>$('objSave').click();
 $('reviewUndo').onclick=()=>$('objUndo').click();
-function nextRemedy(){
-  const groups=groupFindings(report?.preflight?.findings||[]);
-  for(const finding of groups){
-    if(finding.severity==='info')continue;
-    const [,caption,action]=remedy(finding,report);
-    if(!action||['target','boxes','icc','objects'].includes(action))continue;
-    $('reviewNext').hidden=false;
-    $('reviewNext').textContent=caption;
-    $('reviewNext').onclick=()=>resolveFinding(finding,action);
-    break;
-  }
-}
 export async function reviewCopy(original,result,label,{archive=true,sheet=false,followTrim=false,entry='corrected.pdf'}={}){
   if(original!==file||!matchesProfile())return false;
   const before=report,query=checkedQuery,ticket=++reviewId;
@@ -434,7 +477,7 @@ export async function reviewCopy(original,result,label,{archive=true,sheet=false
     $('filename').textContent=next.name;
     openTool(null);clearEdit();drawReport();
     reviewBanner(label+' · erneut geprüft',reviewText(before,after),true);
-    if(followTrim&&report.pages[page-1]?.issues.includes('BLEEDBOX_MISSING'))suggestBleed();else nextRemedy();
+    if(followTrim&&report.pages[page-1]?.issues.includes('BLEEDBOX_MISSING')&&!after.preflight)suggestBleed();
     try{await loadPreview(ctx);}finally{if(ctx.id===version)controls(false);}
     return file===next;
   }catch(e){
@@ -461,7 +504,7 @@ for(const [id,policy] of Object.entries(policyFields)){
     }
     if(/explicit conformance handling|non-certified working copy/i.test(msg)){
       suggest('PDF/X-Angaben oder XMP können durch die Änderung ungültig werden. Für eine unzertifizierte Kopie die Option bewusst aktivieren.','Option anzeigen',()=>reveal(policy));
-    }else if(/requested grid does not fit|no complete use fits|no .*fits on sheet/i.test(msg)){
+    }else if(/Raster passt nicht|größer als die verfügbare Druckfläche|requested grid does not fit|no complete use fits|no .*fits on sheet/i.test(msg)){
       if($('imposeMode').value==='grid'&&!$('imposeMode').parentElement.hidden){
         suggest('Das feste Raster passt nicht auf den Bogen. Automatische Anordnung sucht eine passende Nutzenzahl.','Automatisch anordnen',()=>{
           choose('imposeMode','auto');choose('imposeRotation','auto');$('imposePlan').click();
@@ -477,3 +520,11 @@ for(const [id,policy] of Object.entries(policyFields)){
   }).observe(status,{childList:true,characterData:true,subtree:true});
 }
 export {resultEntry};
+
+$('pickPDF').onclick=()=>$('file').click();
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&tool&&!dock.inert&&!document.querySelector('dialog[open],.expanded')){
+    const button=$('tools').querySelector('[data-tool="'+tool+'"]');
+    openTool(null);button?.focus();
+  }
+});

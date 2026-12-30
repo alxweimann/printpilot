@@ -34,6 +34,7 @@ jobs:
         run: |
           node --check src/pdf-connection-21.mjs
           node --check ../pdf-studio/web/app.js
+          node --test ../pdf-studio/test_preflight_help.mjs
           npm test
       - name: Install Wrangler
         run: npm install --no-save --no-package-lock wrangler@4

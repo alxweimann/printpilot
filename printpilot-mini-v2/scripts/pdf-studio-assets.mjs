@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-const files='actions.mjs app.js bleed_ui.mjs color_ui.mjs impose_ui.mjs index.html machine_ui.mjs manual_ui.mjs object_state.mjs object_ui.mjs overlay.mjs press_color.mjs press_ui.mjs style.css'.split(' ');
+const files='preflight_help.mjs actions.mjs app.js bleed_ui.mjs color_ui.mjs impose_ui.mjs index.html machine_ui.mjs manual_ui.mjs object_state.mjs object_ui.mjs overlay.mjs press_color.mjs press_ui.mjs style.css'.split(' ');
 export async function buildPdfStudioAssets(){
  const assets={'/pdf-studio/connection.mjs':await readFile(new URL('../src/pdf-connection-21.mjs',import.meta.url),'utf8')};
  for(const file of files){

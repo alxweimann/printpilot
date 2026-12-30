@@ -1,3 +1,4 @@
+import {lights,remedy} from './preflight_help.mjs';
 import {normalizedPoint} from './overlay.mjs';
 const $ = id => document.getElementById(id);
 const colors = {MediaBox:'#a5afc3',CropBox:'#a9a0ff',TrimBox:'#20a66b',BleedBox:'#e85c5c',ArtBox:'#db9e24'};
@@ -23,7 +24,7 @@ const inspector=$('inspector');
 const resultStep=document.querySelector('[data-step="report"]');
 let tool='pages';
 function showStep(step,nextTool=tool){
-  if(step==='report'&&!report)return;
+  if(step!=='check'&&!matchesProfile())return;
   tool=nextTool;
   const editing=step==='edit';
   $('tools').hidden=!editing;
@@ -43,19 +44,116 @@ function showStep(step,nextTool=tool){
 for(const button of $('steps').children)button.onclick=()=>showStep(button.dataset.step);
 for(const button of $('tools').children)button.onclick=()=>showStep('edit',button.dataset.tool);
 
+let checkedQuery=null;
+function matchesProfile(){
+  try{return !!report&&targetQuery()===checkedQuery;}catch{return false;}
+}
+function updateFreshness(){
+  const stale=report&&!matchesProfile();
+  resultStep.disabled=!report||!!stale;
+  document.querySelector('[data-step=edit]').disabled=!report||!!stale;
+  $('profileChanged').hidden=!stale;
+  $('counts').hidden=!!stale;
+}
+const settingsPanel=$('profile').closest('section');
+for(const event of ['change','input'])settingsPanel.addEventListener(event,updateFreshness);
+$('resetProfile').addEventListener('click',updateFreshness);
+updateFreshness();
+
+function choose(id,value){
+  $(id).value=value;
+  $(id).dispatchEvent(new Event('input'));
+  $(id).dispatchEvent(new Event('change'));
+}
+function reveal(id){
+  const element=$(id);
+  element.scrollIntoView({block:'center'});
+  element.focus({preventScroll:true});
+}
+async function resolveFinding(f,action){
+  const original=report;
+  if(!matchesProfile()){showStep('check');return;}
+  if(f.page&&page!==f.page)await move(f.page-page);
+  if(original!==report||(f.page&&page!==f.page)||!matchesProfile())return;
+  const settings=report.preflight.settings;
+  switch(action){
+    case 'mirror':
+    case 'bleed':
+      showStep('edit','bleed');
+      $('bleedDetails').open=true;
+      if(action==='mirror')document.dispatchEvent(new CustomEvent('preflight-bleed-preview',{detail:settings.bleed_mm}));
+      else reveal('bleedMode');
+      break;
+    case 'rgb':
+    case 'intent':
+    case 'icc':
+      showStep('edit','color');
+      $('iccDetails').open=true;
+      if(action!=='icc')choose('pdfColorMode',action==='rgb'?'rgb_all':'assign_output_intent');
+      reveal(action==='rgb'?'iccSource':'iccDestination');
+      break;
+    case 'limit':
+      showStep('edit','color');
+      $('pcPanel').open=true;
+      if(!$('pcFields').disabled){
+        choose('pcMode','limit');
+        choose('pcKind','all');
+        choose('pcLimit',settings.tac_limit);
+      }
+      reveal('pcLimit');
+      break;
+    case 'objects':
+      showStep('edit','objects');
+      $('objPanel').open=true;
+      break;
+    case 'target':
+      showStep('check');
+      reveal('preset');
+      break;
+    case 'trim':
+      showStep('edit','pages');
+      choose('editOperation','trim');
+      reveal('prepareEdit');
+      if(!$('prepareEdit').disabled)await prepareEdit();
+      break;
+    case 'boxes':showStep('edit','pages');break;
+  }
+}
+
 function drawFindings(target,pf,totals){
   const summary=el('div',null,'pf-summary');
-  summary.setAttribute('role','status');
-  summary.append(el('span',pf.settings.label+' · Dokument','pf-label'));
-  for(const [key,label] of [['error','Fehler'],['warning',totals.warning===1?'Warnung':'Warnungen'],['info',totals.info===1?'Hinweis':'Hinweise']]){
-    summary.append(el('strong',(totals[key]||0)+' '+label,'pf-'+key));
-  }
+  summary.setAttribute('role','group');
+  summary.setAttribute('aria-label','Befunde filtern');
+  const label=el('strong',pf.settings.label+' · Dokument','pf-label');
+  const filters=el('div',null,'pf-filters');
+  summary.append(label,filters);
   target.append(summary);
-  $('counts').textContent=(totals.error||0)+' Fehler · '+(totals.warning||0)+' Warn.';
+  $('counts').textContent=(totals.error||0)+' kritisch · '+(totals.warning||0)+' prüfen';
   resultStep.setAttribute('aria-label','Ergebnis, '+(totals.error||0)+' Fehler, '+(totals.warning||0)+' Warnungen');
   if(pf.report_truncated)target.append(el('div','Berichtsgrenze erreicht. Ergebnis unvollständig.','result'));
-  target.append(el('p','Teilprüfung · keine Druckfreigabe','small muted'));
-  const rank={error:0,warning:1,info:2};
+  target.append(el('p','Grün = Hinweis ohne direkten Handlungsbedarf laut Profil. Teilprüfung, keine Druckfreigabe.','small muted'));
+  const all=el('button','Alle anzeigen','pf-all');
+  all.hidden=true;
+  target.append(all);
+  let filter=null;
+  function refresh(){
+    for(const button of filters.children)button.setAttribute('aria-pressed',String(filter===button.dataset.level));
+    all.hidden=!filter;
+    items=sorted.filter(f=>!filter||f.severity===filter);
+    index=0;
+    list.replaceChildren();
+    append();
+  }
+  all.onclick=()=>{filter=null;refresh()};
+  for(const [key,level] of Object.entries(lights)){
+    const button=el('button',null,'pf-light pf-'+key);
+    button.dataset.level=key;
+    button.disabled=!totals[key];
+    button.setAttribute('aria-pressed','false');
+    button.append(el('strong',String(totals[key]||0)),el('span',level.label));
+    button.onclick=()=>{filter=filter===key?null:key;refresh()};
+    filters.append(button);
+  }
   const groups=new Map();
   for(const finding of pf.findings){
     const {severity,page,code,message,font,family,ppi}=finding;
@@ -63,7 +161,8 @@ function drawFindings(target,pf,totals){
     if(groups.has(key))groups.get(key).occurrences++;
     else groups.set(key,{...finding,occurrences:1});
   }
-  const items=[...groups.values()].sort((a,b)=>rank[a.severity]-rank[b.severity]);
+  const sorted=[...groups.values()].sort((a,b)=>lights[a.severity].rank-lights[b.severity].rank);
+  let items=sorted;
   if(!items.length&&!pf.report_truncated)target.append(el('div','Keine Befunde in den geprüften Bereichen.','result good'));
   const list=el('div'),more=el('button',null,'button wide');
   target.append(list,more);
@@ -74,7 +173,7 @@ function drawFindings(target,pf,totals){
       const f=items[index],row=el('div',null,'result pf-row pf-'+f.severity);
       const detail=f.font||f.family||(f.ppi?f.ppi.map(fmt).join(' × ')+' ppi':'');
       const heading=el('div',null,'pf-heading');
-      heading.append(el('strong',f.severity==='error'?'Fehler':f.severity==='warning'?'Warnung':'Hinweis'));
+      heading.append(el('strong',lights[f.severity].label));
       if(f.occurrences>1)heading.append(el('span',f.occurrences+' ×'));
       if(f.page){
         const jump=el('button','Seite '+f.page,'pf-jump');
@@ -84,7 +183,13 @@ function drawFindings(target,pf,totals){
         };
         heading.append(jump);
       }else heading.append(el('span','Dokument'));
-      row.append(heading,el('div',f.message+(detail?' '+detail:'')));
+      const [advice,caption,action]=remedy(f,report);
+      row.append(heading,el('div',(issueText[f.code]||f.message)+(detail?' '+detail:'')),el('p',advice,'pf-advice'));
+      if(action){
+        const fix=el('button',caption,'pf-fix');
+        fix.onclick=()=>resolveFinding(f,action);
+        row.append(fix);
+      }
       list.append(row);
     }
     more.hidden=index===items.length;
@@ -94,7 +199,7 @@ function drawFindings(target,pf,totals){
   append();
 }
 
-async function inspect(reset=false){if(!file)return;let query;try{query=targetQuery();}catch(e){showStatus(e.message,true);return;}clearEdit();const ctx=begin();clearImage();$('empty').hidden=true;try{const response=await request('/api/inspect'+query,ctx.signal);const data=await response.json();if(ctx.id!==version)return;report=data;selectedObject=null;clearEdit();if(reset)page=1;page=Math.min(page,report.page_count);drawReport();showStep("report");await loadPreview(ctx);}catch(e){if(ctx.id===version&&e.name!=='AbortError'){report=null;drawReport();showStep('check');$('empty').hidden=false;showStatus(e.message,true);}}finally{if(ctx.id===version)controls(false);}}
+async function inspect(reset=false){if(!file)return;let query;try{query=targetQuery();}catch(e){showStatus(e.message,true);return;}clearEdit();report=null;drawReport();const ctx=begin();clearImage();$('empty').hidden=true;try{const response=await request('/api/inspect'+query,ctx.signal);const data=await response.json();if(ctx.id!==version)return;checkedQuery=query;report=data;selectedObject=null;clearEdit();if(reset)page=1;page=Math.min(page,report.page_count);drawReport();showStep(matchesProfile()?"report":"check");await loadPreview(ctx);}catch(e){if(ctx.id===version&&e.name!=='AbortError'){report=null;drawReport();showStep('check');$('empty').hidden=false;showStatus(e.message,true);}}finally{if(ctx.id===version)controls(false);}}
 export async function selectFile(selected,startPage=1){if(!selected)return;document.dispatchEvent(new CustomEvent('pdf-file-selected',{detail:selected}));controller?.abort();version++;clearImage();report=null;selectedObject=null;clearEdit();page=startPage;file=null;showStep('check');$('filename').textContent='Kein Dokument geöffnet';drawReport();if(selected.size===0||selected.size>100*1024*1024){$('empty').hidden=false;controls(false);showStatus('Datei fehlt oder überschreitet 100 MiB.',true);return;}file=selected;$('filename').textContent=selected.name;await inspect(false);}
 async function loadPreview(ctx){const current=report?.pages[page-1];if(!current?.boxes){clearImage();showStatus('Keine Vorschau: ungültige Seitengeometrie.',true);return;}let response;try{response=await request('/api/preview?page='+page,ctx.signal);const blob=await response.blob();if(ctx.id!==version)return;clearImage();imageURL=URL.createObjectURL(blob);$('preview').src=imageURL;await $('preview').decode();if(ctx.id!==version)return;$('paper').hidden=false;$('empty').hidden=true;resize();showStatus(`${report.page_count} Seite${report.page_count===1?'':'n'} · PDF ${report.pdf_version.replace('%PDF-','')}`);drawOverlays();}catch(e){if(ctx.id===version&&e.name!=='AbortError'){clearImage();showStatus(e.message,true);}}}
 async function move(delta){if(!report||page+delta<1||page+delta>report.page_count)return;const ctx=begin();page+=delta;selectedObject=null;clearEdit();clearImage();drawReport();controls(true);try{await loadPreview(ctx);}finally{if(ctx.id===version)controls(false);}}
@@ -125,7 +230,7 @@ async function prepareEdit(){if(!report||!file)return;clearEdit();let options;tr
 async function applyEdit(){if(!editDraft||!$('approveEdit').checked)return;const ctx=begin(),params=new URLSearchParams(editDraft.params);params.set('token',editDraft.token);params.set('approve','1');try{const response=await request('/api/edit?'+params,ctx.signal),blob=await response.blob();if(ctx.id!==version)return;const url=URL.createObjectURL(blob),link=el('a');link.href=url;link.download=file.name.replace(/\.pdf$/i,'')+'-korrigiert.zip';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);clearEdit();showStatus('Korrektur kopiert und nachgeprüft. ZIP enthält PDF und Prüfprotokoll.');}catch(e){if(ctx.id===version&&e.name!=='AbortError'){clearEdit();showStatus(e.message,true);}}finally{if(ctx.id===version)controls(false);}}
 for(const id of ['editOperation','editDegrees','blankWidth','blankHeight'])$(id).addEventListener('change',clearEdit);$('approveEdit').addEventListener('change',editControls);$('prepareEdit').addEventListener('click',prepareEdit);$('applyEdit').addEventListener('click',applyEdit);
 export function currentPDF(){return {file,report,page};}
-function drawReport(){document.dispatchEvent(new Event("pdf-report-changed"));const current=report?.pages[page-1];$('boxes').replaceChildren();$('results').replaceChildren();$('bleed').textContent='';drawPreflight();drawObjects();drawProposals();editControls();if(!current){$('results').textContent='Noch keine Datei geprüft.';return;}
+function drawReport(){document.dispatchEvent(new Event("pdf-report-changed"));const current=report?.pages[page-1];$('boxes').replaceChildren();$('results').replaceChildren();$('bleed').textContent='';drawPreflight();updateFreshness();drawObjects();drawProposals();editControls();if(!current){$('results').textContent='Noch keine Datei geprüft.';return;}
   for(const [name,box] of Object.entries(current.boxes||{})){const item=el('label');const input=el('input');input.type='checkbox';input.checked=enabled.has(name);input.setAttribute('aria-label',name+' anzeigen');input.addEventListener('change',()=>{input.checked?enabled.add(name):enabled.delete(name);drawOverlays();});const swatch=el('span',null,'swatch');swatch.style.setProperty('--box-color',colors[name]);const info=el('span',`${box.size_mm.map(fmt).join(' × ')} mm${box.source.startsWith('default:')?' · Ersatz':''}`,'box-info');item.title=labels[name];item.append(input,swatch,el('span',name),info);$('boxes').append(item);}
   if(current.bleed_box_margins_mm_pdf_left_bottom_right_top){$('bleed').textContent='Box-Abstände (PDF-Koordinaten L/U/R/O): '+current.bleed_box_margins_mm_pdf_left_bottom_right_top.map(fmt).join(' / ')+' mm. Kein Nachweis für vorhandenen Bildbeschnitt.';}
   if(current.issues.length===0)$('results').append(el('div','Keine Geometriehinweise auf dieser Seite.','result good'));

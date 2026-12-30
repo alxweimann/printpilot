@@ -6,7 +6,7 @@ test('local pairing, no PDF or session sent to Worker, block open tab on revocat
  let granted=true,redirect,periodic;
  const fake={
   addEventListener(){},setInterval(fn){periodic=fn},
-  document:{getElementById(id){return nodes[id]??={addEventListener(){},showModal(){this.open=true},close(){this.open=false}}},body:{replaceChildren(){}}},
+  document:{documentElement:{dataset:{}},getElementById(id){return nodes[id]??={addEventListener(){},showModal(){this.open=true},close(){this.open=false}}},body:{replaceChildren(){}}},
   location:{replace(path){redirect=path}},
   async fetch(url,options){
    if(url==='/api/v2/pdf-studio/access'){
@@ -33,6 +33,7 @@ test('local pairing, no PDF or session sent to Worker, block open tab on revocat
  await nodes.ppConnect.onclick();
  const {studioFetch}=await pending;
  assert.equal(nodes.ppPair.open,false);
+ assert.equal(document.documentElement.dataset.geometry,'no');
  await studioFetch('/api/inspect?profile=digital',{method:'POST',body:'PDF'});
  assert.deepEqual(calls,[['/api/connection',undefined],['/api/inspect','PDF']]);
  granted=false;

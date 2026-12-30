@@ -51,7 +51,7 @@ class Connector(Handler):
         if not self.allowed():
             return self.error(403, 'Verbindung prüfen')
         if self.path == '/api/connection':
-            return self.respond(200, b'{"connected":true}', 'application/json')
+            return self.respond(200, b'{"connected":true,"geometry":true}', 'application/json')
         if self.path == '/api/icc':
             return super().do_GET()
         self.error(404, 'Unbekannter Dienst')
@@ -68,7 +68,7 @@ def make_connector(port=8766):
 
 def main():
     with make_connector() as server:
-        print('PrintPilot 2.1 · PDF Studio 7.5', ORIGIN + '/pdf-studio/', flush=True)
+        print('PrintPilot 2.1 · PDF Studio 7.6', ORIGIN + '/pdf-studio/', flush=True)
         print('Verbindungscode für diesen Rechner:', server.token, flush=True)
         print('Fenster geöffnet lassen. Zum Beenden Strg+C drücken.', flush=True)
         webbrowser.open(ORIGIN + '/pdf-studio/')

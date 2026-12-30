@@ -32,7 +32,101 @@ def transform(state, args):
     state['matrix'] = (a*e+b*g,a*f+b*h,c*e+d*g,c*f+d*h)
 
 
-def scan(page, number, path=(), inherited=None, budget=None):
+def path_box(operations):
+    """Geometric bounds in the path's own axes, including cubic extrema."""
+    points=[]
+    current=first=None
+    for args,op in operations:
+        v=list(map(float,args))
+        if not all(math.isfinite(x) for x in v):
+            return None
+        if op==b're':
+            x,y,w,h=v
+            first=current=(x,y)
+            points.extend([current,(x+w,y+h)])
+        elif op==b'h':
+            current=first
+        elif op in (b'm',b'l'):
+            current=tuple(v)
+            if op==b'm':
+                first=current
+            points.append(current)
+        elif op in (b'c',b'v',b'y') and current:
+            end=tuple(v[-2:])
+            ctrl1=current if op==b'v' else v[:2]
+            ctrl2=end if op==b'y' else v[-4:-2]
+            axes=list(zip(current,ctrl1,ctrl2,end))
+            points.append(end)
+            for a,b,c,d in axes:
+                A=-a+3*b-3*c+d
+                B=2*(a-2*b+c)
+                C=b-a
+                disc=B*B-4*A*C
+                if abs(A)<1e-12:
+                    roots=[] if abs(B)<1e-12 else [-C/B]
+                else:
+                    roots=[] if disc<0 else [(-B+s*math.sqrt(disc))/(2*A) for s in (-1,1)]
+                for t in roots:
+                    if 0<t<1:
+                        u=1-t
+                        points.append(tuple(u**3*p+3*u*u*t*q+3*u*t*t*r+t**3*s for p,q,r,s in axes))
+            current=end
+        else:
+            return None
+    if not points:
+        return None
+    x,y=zip(*points)
+    return [min(x),min(y),max(x),max(y)]
+
+
+def geometry(box,state,page):
+    if not box:
+        return None
+    a,b,c,d=state['matrix']
+    unit=float(page.user_unit)*25.4/72
+    w=(box[2]-box[0])*math.hypot(a,b)*unit
+    h=(box[3]-box[1])*math.hypot(c,d)*unit
+    if not all(math.isfinite(x) for x in [*box,w,h]) or not a*d-b*c:
+        return None
+    return dict(box=box,mm=[w,h])
+
+
+def shape_actions(result,options):
+    rows=result['objects']
+    anchor=next((r for r in rows if r['id']==options.get('id')),None)
+    scope=options.get('scope','one')
+    action=options['action']
+    if not anchor or anchor['text'] or type(options.get('page'))!=int or anchor['page']!=options['page']:
+        raise ValueError('Bitte ein unterstütztes Objekt auf der aktuellen Seite auswählen.')
+    if action=='cut':
+        if anchor['side']!='stroke' or not anchor['color'].startswith('spot:') or options.get('target')!=anchor['color']:
+            raise ValueError('Stanzkontur und Sonderfarbe ausdrücklich auswählen.')
+        for r in rows:
+            if r['text'] or r['side']!='stroke' or r['color']!=anchor['color']:
+                continue
+            if scope=='one' and r!=anchor or scope=='page' and r['page']!=anchor['page']:
+                continue
+            result['actions'].append(dict(id=r['id'],remove_stroke=True))
+        return result
+    if scope!='one':
+        raise ValueError('Nur ein Objekt gleichzeitig bearbeiten.')
+    if action=='remove':
+        result['actions'].append(dict(id=anchor['id'],remove=True))
+        return result
+    factors=options.get('target')
+    g=anchor.get('geometry')
+    if not g or not isinstance(factors,list) or len(factors)!=2 or not all(valid(f,10000) and f>=0.1 for f in factors):
+        raise ValueError('Skalierung je Achse zwischen 0,1 und 10.000 % erforderlich.')
+    sx,sy=[f/100 for f in factors]
+    if sx==sy==1:
+        return result
+    x0,y0,x1,y1=g['box']
+    matrix=[sx,0,0,sy,(x0+x1)*(1-sx)/2,(y0+y1)*(1-sy)/2]
+    result['actions'].append(dict(id=anchor['id'],matrix=matrix,mm=[g['mm'][0]*sx,g['mm'][1]*sy]))
+    return result
+
+
+def scan(page, number, path=(), inherited=None, budget=None, images=False):
     if budget is None:
         budget = [300000]
 
@@ -106,6 +200,14 @@ def scan(page, number, path=(), inherited=None, budget=None):
         elif op==b'Do':
             objects = mapping(res(page),'/XObject')
             form = objects[args[0]] if args[0] in objects else None
+            if (images and form is not None and form.get('/Subtype')=='/Image' and start is None
+                    and not any(k in form for k in ('/Mask','/SMask','/ImageMask','/OC','/SMaskInData'))):
+                rows.append(dict(id='.'.join(map(str,(number,*path,idx,'image'))),page=number,index=idx,
+                                 path=list(path),begin=idx,side='image',text=False,color='image',values=[],
+                                 alpha=state['ca'],overprint=False,width=None,geometry=geometry([0,0,1,1],state,page)))
+                if len(rows)>MAX_ACTIONS:
+                    raise ValueError('Zu viele Objekte')
+                continue
             if form is None or form.get('/Subtype')!='/Form' or '/Group' in form or '/Ref' in form or len(path)>=8:
                 skip('Bild / Gruppe / komplexes XObject')
                 continue
@@ -114,7 +216,7 @@ def scan(page, number, path=(), inherited=None, budget=None):
             for side in SIDES:
                 if nested.get(side+'space'):
                     nested[side] = None,None
-            marks, reasons = scan(form_page(form,page),number,path+(idx,),nested,budget)
+            marks, reasons = scan(form_page(form,page),number,path+(idx,),nested,budget,images)
             rows.extend(marks)
             for reason,count in reasons.items():
                 skips[reason] = skips.get(reason,0)+count
@@ -133,6 +235,7 @@ def scan(page, number, path=(), inherited=None, budget=None):
             sides = ((('fill',),('stroke',),SIDES)[state['tr']] if text else
                      ('stroke',) if op in (b'S',b's') else
                      ('fill',) if op in (b'f',b'F',b'f*') else SIDES)
+            geom=None if text else geometry(path_box(stream.operations[begin:idx]),state,page)
             for side in sides:
                 kind, values = state[side]
                 if not kind or len(values)!=len(DEFAULT.get(kind,[1])) or not all(0<=v<=1 for v in values):
@@ -150,7 +253,7 @@ def scan(page, number, path=(), inherited=None, budget=None):
                 address = '.'.join(map(str,(number,*path,idx,side)))
                 rows.append(dict(id=address, page=number, index=idx, path=list(path),default_spaces=defaults,
                                  alpha=state['CA' if side=='stroke' else 'ca'],
-                                 begin=begin, side=side, text=text, color=kind, values=values,
+                                 begin=begin, side=side, text=text, geometry=geom, color=kind, values=values,
                                  overprint=state['OP' if side=='stroke' else 'op'],
                                  width=width, scale=scale, space=state.get(side+'space'),
                                  fill_op=state['op'], stroke_op=state['OP']))
@@ -184,7 +287,7 @@ def plan(source, options, policy='preserve',store=None):
         raise ValueError('Invalid scope or width')
     rows, skipped = [], {}
     for number, page in enumerate(reader.pages,1):
-        marks, reasons = scan(page,number)
+        marks, reasons = scan(page,number,images=action in ('scan','scale','remove','cut') and 'rule' not in options and 'press' not in options)
         rows.extend(marks)
         if reasons:
             skipped[str(number)] = reasons
@@ -215,6 +318,8 @@ def plan(source, options, policy='preserve',store=None):
         return result
     ensure_supported(reader,allow_layers=True)
     result['metadata_changes'] = metadata_actions(reader,policy)
+    if action in ('scale','remove','cut'):
+        return shape_actions(result,options)
     if action=='layer':
         layer = next((l for l in result['layers'] if l['id']==options.get('id')),None)
         if not layer or layer['locked'] or type(options.get('target'))!=bool:
@@ -336,11 +441,30 @@ def rewrite(writer, page, rows, edits, depth=0):
             objects[name] = writer._add_object(clone)
             stream.operations[i] = ([name],b'Do')
         resources[N('/XObject')] = objects
-    before, after = {}, {}
+    before, after, omit = {}, {}, set()
     renamed={}
     spaces=copy_dict(mapping(resources,'/ColorSpace'))
     for idx, group in groups.items():
-        mark = group[0][0]
+        mark,edit = group[0]
+        if edit.get('remove'):
+            omit.update(range(mark['begin'],idx+1))
+            continue
+        if edit.get('remove_stroke'):
+            op=stream.operations[idx][1]
+            if op in (b'S',b's'):
+                omit.update(range(mark['begin'],idx+1))
+            else:
+                stream.operations[idx]=([], {b'B':b'f',b'b':b'f',b'B*':b'f*',b'b*':b'f*'}[op])
+            continue
+        if 'matrix' in edit:
+            before[mark['begin']]=[([],b'q'),(list(map(FloatObject,edit['matrix'])),b'cm')]
+            after[idx]=[([],b'Q')]
+            continue
+        if mark['side']=='image' and 'pick' in edit:
+            rgb=[FloatObject(v/255) for v in edit['pick']]
+            before[idx]=[([],b'q'),(rgb,b'rg'),(list(map(NumberObject,[0,0,1,1])),b're'),([],b'f'),([],b'Q')]
+            stream.operations[idx]=([],b'n')
+            continue
         prefix, suffix = [([],b'q')], [([],b'Q')]
         if mark['text']:
             prefix, suffix = [], []
@@ -397,6 +521,7 @@ def rewrite(writer, page, rows, edits, depth=0):
         before[mark['begin']], after[idx] = prefix, suffix
     ops = []
     for i, original in enumerate(stream.operations):
+        if i in omit:continue
         ops.extend(before.get(i,()))
         ops.append(original)
         ops.extend(after.get(i,()))
@@ -529,7 +654,7 @@ def pick(source, page, x, y):
     reader = PdfReader(source,strict=True)
     if not 1<=page<=len(reader.pages):
         raise ValueError('Ungültige Seite')
-    rows, _ = scan(reader.pages[page-1],page)
+    rows, _ = scan(reader.pages[page-1],page,images=True)
     if not rows:
         return None
     samples = []

@@ -35,6 +35,7 @@ jobs:
           node --check src/pdf-connection-21.mjs
           node --check ../pdf-studio/web/app.js
           node --check ../pdf-studio/web/object_ui.mjs
+          python3 -m py_compile ../pdf-studio/object_edit.py ../pdf-studio/connector.py ../pdf-studio/test_shape_edit.py
           node --check ../pdf-studio/web/bleed_ui.mjs
           node --test ../pdf-studio/test_preflight_help.mjs ../pdf-studio/test_object_state.mjs
           npm test

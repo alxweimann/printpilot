@@ -1,4 +1,4 @@
-# PDF Studio 7.5 in PrintPilot 2.1
+# PDF Studio 7.6 in PrintPilot 2.1
 
 Der geschützte Test-Worker liefert die Oberfläche unter /pdf-studio/ aus.
 Nur der Superadmin hat anfangs Zugriff. In der Modulverwaltung kann er PDF Studio global deaktivieren oder für einzelne Benutzer freigeben. DISPLAY bleibt ausgeschlossen. Cloudflare Access muss das jeweilige Konto ebenfalls zulassen.
@@ -15,3 +15,15 @@ Der Code gilt bis zum Ende dieses Prozesses. Keine Codes weitergeben.
 PDF-Dateien und ICC-Profile werden lokal verarbeitet. Gespeicherte Einstellungen liegen im jeweiligen Browser, ICC-Profile unter ~/.printpilot/studio-21/icc. Der Zugriff auf den lokalen Rechner ist separat zu schützen.
 Die Weboberfläche prüft die Freigabe vor jeder Anfrage, bei Fokus und alle 30 Sekunden. Ein Entzug löscht keine lokalen Kopien und beendet keine bereits gestarteten Python-Prozesse.
 Nur vertrauenswürdige Testdateien verwenden und das Ergebnis separat prüfen. Die eigenständige lokale Variante über service.py läuft unabhängig von der Webanmeldung.
+
+## Größenänderungen und Stanzlinien ab 7.6
+
+Zuerst den alten Dienst mit Strg+C beenden. Das neue Paket separat entpacken und starten. Nach dem Verbinden in PrintPilot die Datei Stanztest.pdf öffnen. Die zwei Seiten sind absichtlich gleich aufgebaut.
+
+- Die blaue Fläche auswählen. Unter „Größe ändern / skalieren“ die Breite in mm oder die horizontale Skalierung in Prozent einstellen. Der Mittelpunkt bleibt fest. Die Achsen liegen im lokalen Koordinatensystem des Objekts. Die geometrischen Maße schließen die Strichstärke aus, die Kontur skaliert mit.
+- „Objekt entfernen“ entfernt den gesamten gemalten Pfad inklusive aller Teilpfade und der Kontur oder die gewählte Bildplatzierung. Keine sichere Schwärzung. Bilddaten und ungenutzte Ressourcen können im PDF verbleiben.
+- „Stanzlinien“ wählen und die gewünschte Sonderfarbkontur anhand ihres Namens auswählen. Der Bereich „Aktuelle Seite“ erfasst alle unterstützten Striche dieser Farbe auf der gewählten Seite. „Gesamtes Dokument“ umfasst auch andere Seiten. Prüfe den Plan auf gleichfarbige Gestaltungselemente. Der Vergleich zeigt jeweils nur die aktuelle Seite.
+- Auf der Testseite müssen nach dem Entfernen beider Konturen die blaue Füllung, das kleine magentafarbene Quadrat und das zweifarbige Bild übrig bleiben. Die Sonderfarbe bleibt wegen des Quadrats absichtlich vorhanden.
+- Zuerst vergleichen. Danach die Änderung bestätigen und in eine Arbeitskopie übernehmen oder als Kopie mit Prüfprotokoll herunterladen.
+
+Bearbeitbar sind unterstützte Vektorpfade und einfache platzierte Bilder. Text, Verläufe, Masken, komplexe Gruppen und nicht unterstützte Farbräume sind ausgenommen. Unter Umständen erkennt der Dienst nur einen Teil der Konturen. Seitenrahmen und vorhandene Beschneidungen bleiben erhalten. Ausgaben und Separationen vor Produktion separat prüfen.

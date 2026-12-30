@@ -3,7 +3,7 @@ import {currentPDF,selectFile,openSelection} from './app.js';
 const ui = name => document.getElementById('obj'+name);
 const fmt = n => n.toLocaleString('de-DE',{maximumFractionDigits:3});
 const percent = values => values.map(v=>fmt(v*100)).join(' / ')+' %';
-const label = r => '#'+[...r.path,r.index].join('.')+' '+(r.text?'Text ':'')+(r.side==='fill'?'Fläche':'Kontur')+' · '+(r.color.startsWith('spot:')?r.color.slice(5):r.color.toUpperCase());
+const label = r => r.side==='image'?'Bild · '+r.id:'#'+[...r.path,r.index].join('.')+' '+(r.text?'Text ':'')+(r.side==='fill'?'Fläche':'Kontur')+' · '+(r.color.startsWith('spot:')?r.color.slice(5):r.color.toUpperCase());
 const describe = r => label(r)+' · Deckkraft '+fmt(100*r.alpha)+' % · '+percent(r.values)+' · '+(r.overprint?'Überdrucken':'Aussparen')+(r.width==null?'':' · '+fmt(r.width)+' pt');
 const versions=new Versions();
 const preview=document.getElementById('preview');
@@ -40,7 +40,7 @@ for(const [name,values] of presets){
 function chips(mark){
   const replacing=ui('Action').value==='replace';
   ui('Swatches').hidden=!mark||!replacing;
-  direct('Sample').disabled=!mark;
+  direct('Sample').disabled=!mark||mark.side==='image';
   if(!mark||!replacing)return;
   const source=sampleCMYK(mark);
   ui('Original').style.backgroundColor=source?inkChip(source):'transparent';
@@ -61,7 +61,7 @@ document.addEventListener('studio-step',({detail})=>{
     ui('Tool').value='';
     cursor();
   }
-  hint(detail==='report'?'Für eine Farbänderung direkt ins Motiv klicken.':'Werkzeug wählen und im Motiv klicken.');
+  hint(detail==='report'?'Objekt für Farbe, Größe oder Entfernen anklicken.':'Werkzeug wählen und im Motiv klicken.');
 });
 
 function resetPlan(){
@@ -77,6 +77,72 @@ function clearImage(){
   ui('Large').hidden=true;
   ui('Peak').textContent='';
 }
+const spotStroke=r=>!!r&&!r.text&&r.side==='stroke'&&r.color.startsWith('spot:');
+const selected=()=>rows.find(r=>r.id===ui('Mark').value);
+const currentEngine=()=>document.documentElement.dataset.geometry!=='no';
+function setSize(mark){
+  const mm=mark?.geometry?.mm;
+  ui('PercentX').value=ui('PercentY').value=100;
+  ui('Lock').checked=true;
+  ui('SizeW').value=mm?Number(mm[0].toFixed(4)):'';
+  ui('SizeH').value=mm?Number(mm[1].toFixed(4)):'';
+  ui('SizeW').disabled=!mm?.[0];
+  ui('SizeH').disabled=!mm?.[1];
+}
+function sizeInput(id){
+  const mm=selected()?.geometry?.mm;
+  if(!mm)return;
+  const axis=['SizeW','PercentX'].includes(id)?0:1;
+  const field=ui(id);
+  const factor=id.startsWith('Size')?field.valueAsNumber/mm[axis]*100:field.valueAsNumber;
+  for(const i of [0,1]){
+    if(axis!==i&&!ui('Lock').checked)continue;
+    const percent=ui(i?'PercentY':'PercentX'),size=ui(i?'SizeH':'SizeW');
+    if(percent!==field)percent.value=Number.isFinite(factor)?Number(factor.toFixed(7)):'';
+    if(size!==field)size.value=Number.isFinite(factor)?Number((factor*mm[i]/100).toFixed(4)):'';
+  }
+}
+function geometryControls(r,action){
+  const available=currentEngine()&&r&&!r.text;
+  const image=r?.side==='image';
+  for(const option of ui('Action').options){
+    option.disabled=option.value==='scale'?!available||!r.geometry:
+      option.value==='remove'?!available:option.value==='cut'?!available||!spotStroke(r):!!image;
+  }
+  ui('Size').hidden=action!=='scale';
+  ui('Scope').disabled=['layer','scale','remove'].includes(action);
+  if(['scale','remove'].includes(action))ui('Scope').value='one';
+  ui('ShapeHint').hidden=false;
+  ui('ShapeHint').textContent=!currentEngine()?'Für Größe und Löschen bitte PDF-Dienst 7.6 starten.':
+    r?.text?'Text kann farblich geändert werden. Größe und Löschen sind für Text gesperrt.':
+    r?.geometry?'Pfad- oder Bildmaß ohne Strichstärke · '+r.geometry.mm.map(fmt).join(' × ')+' mm':'';
+  if(action==='scale')ui('Rule').textContent='Um den Mittelpunkt entlang der Objektachsen skalieren. Die Kontur skaliert mit. Seitenrahmen und vorhandene Masken bleiben bestehen.';
+  if(action==='remove')ui('Rule').textContent=image?'Nur diese Platzierung entfernen. Keine sichere Schwärzung.':'Gesamten Pfad einschließlich Füllung, Kontur und aller Teilpfade entfernen.';
+  if(action==='cut')ui('Rule').textContent=spotStroke(r)?
+    'Nur Striche der Sonderfarbe „'+r.color.slice(5)+'“ entfernen. Gleichfarbige Gestaltungslinien im Bereich sind ebenfalls betroffen. Füllungen bleiben erhalten.':'Bitte eine Sonderfarbkontur aus der Liste auswählen.';
+  if(ui('Action').selectedOptions[0]?.disabled)ui('Plan').disabled=true;
+}
+direct('Cut').onclick=()=>{
+  if(!currentEngine()){hint('Bitte den lokalen PDF-Dienst 7.6 starten.');return}
+  if(ui('Controls').disabled||!openSelection())return;
+  ui('List').open=true;
+  ui('Plates').open=false;
+  ui('Filter').value='cut';
+  ui('Mark').selectedIndex=-1;
+  ui('Scope').value='one';
+  resetPlan();
+  run({mode:'objects',options:{}},({plan})=>{
+    inventory(plan);
+    ui('Mark').selectedIndex=-1;
+    ui('Action').value='cut';
+    refresh();
+    const message=ui('Mark').options.length?'Stanzlinie anhand der Sonderfarbe auswählen.':'Keine unterstützte Sonderfarbkontur auf dieser Seite gefunden.';
+    ui('Status').textContent=message;
+    hint(message);
+    ui('Mark').scrollIntoView({block:'center'});
+  });
+};
+
 function refresh(){
   resetPlan();
   const r=rows.find(x=>x.id===ui('Mark').value);
@@ -99,14 +165,16 @@ function refresh(){
   ui('Rule').textContent=auto?'Profil für alle unterstützten Objekte im Bereich.':'Seite und Dokument erfassen gleiche Farbwerte in Flächen und Konturen, bei Sonderfarben alle Tonwerte desselben Namens.';
   if(action==='layer') ui('Rule').textContent=layers.length?'':'Zuerst Objekte prüfen. Keine unterstützten Ebenen geladen.';
   ui('Plan').disabled=action==='layer'?!ui('Layer').value:(!auto&&!r)||(action==='merge'&&(!r?.color.startsWith('spot:')||!ui('Target').value));
+  geometryControls(r,action);
   ui('Live').disabled=ui('Plan').disabled;
 }
 function list(){
   marker.hidden=true;
   const filter=ui('Filter').value, n=currentPDF().page, old=ui('Mark').value;
-  const items=rows.filter(r=>r.page===n && ({all:true,hair:r.width!=null&&r.width<Number(ui('Width').value),spot:r.color.startsWith('spot:'),op:r.overprint})[filter]);
+  const items=rows.filter(r=>r.page===n && ({all:true,cut:spotStroke(r),hair:r.width!=null&&r.width<Number(ui('Width').value),spot:r.color.startsWith('spot:'),op:r.overprint})[filter]);
   ui('Mark').replaceChildren(...items.map(r=>new Option(label(r),r.id)));
-  ui('Mark').selectedIndex=Math.max(0,items.findIndex(r=>r.id===old));
+  ui('Mark').selectedIndex=items.findIndex(r=>r.id===old);
+  if(!selected())setSize(null);
   refresh();
 }
 function reset(){
@@ -115,7 +183,7 @@ function reset(){
   layers=[];
   ui('Layer').replaceChildren();
   ui('Sample').textContent='';
-  hint('Für eine Farbänderung direkt ins Motiv klicken.');
+  hint('Objekt für Farbe, Größe oder Entfernen anklicken.');
   ui('Undo').disabled=!versions.can(-1);
   ui('Redo').disabled=!versions.can(1);
   ui('Save').disabled=!versions.current;
@@ -134,8 +202,13 @@ ui('Controls').addEventListener('input',e=>{
     marker.hidden=true;
     const mark=rows.find(r=>r.id===ui('Mark').value);
     if(mark)fillInks(sampleCMYK(mark));
+    setSize(mark);
+    ui('Action').value=mark?.side==='image'?'scale':ui('Filter').value==='cut'?'cut':'replace';
     ui('Scope').value='one';
   }
+  for(const key of ['PercentX','PercentY','SizeW','SizeH'])if(e.target===ui(key))sizeInput(key);
+  if(e.target===ui('Lock')&&ui('Lock').checked)sizeInput('PercentX');
+  if(e.target===ui('Action')&&['scale','remove','cut'].includes(e.target.value))ui('Scope').value='one';
   if([ui('Split'),ui('Tool')].includes(e.target)) return;
   if(e.target===ui('Approve')) {ui('Commit').disabled=ui('Apply').disabled=!draft||!e.target.checked;return;}
   if([ui('Limit'),ui('Channel')].includes(e.target)) return clearImage();
@@ -187,6 +260,11 @@ ui('Plan').onclick=planChange;
 async function planChange(){
   resetPlan();
   const options={action:ui('Action').value,scope:ui('Scope').value,id:ui('Mark').value,minimum:Number(ui('Width').value),page:currentPDF().page};
+  if(options.action==='cut')options.target=selected()?.color;
+  if(options.action==='scale'){
+    if(!['PercentX','PercentY'].every(id=>ui(id).reportValidity()))return;
+    options.target=[ui('PercentX').valueAsNumber,ui('PercentY').valueAsNumber];
+  }
   if(options.action==='layer'){
     options.id=ui('Layer').value;
     options.target=ui('Visible').value==='on';
@@ -206,6 +284,9 @@ async function planChange(){
     const lines=plan.actions.map(a=>{
       if('visible' in a) return layers.find(l=>l.id===a.id).name+' → '+(a.visible?'einblenden':'ausblenden');
       const r=index.get(a.id);
+      if(a.matrix)return 'S. '+r.page+' · '+label(r)+' → '+a.mm.map(fmt).join(' × ')+' mm';
+      if(a.remove_stroke)return 'S. '+r.page+' · '+label(r)+' → nur Kontur entfernen';
+      if(a.remove)return 'S. '+r.page+' · '+label(r)+' → ganzes Objekt entfernen';
       const change=[a.alpha!=null&&'Deckkraft '+fmt(a.alpha*100)+' %',a.spot?.slice(5),a.cmyk&&percent(a.cmyk),a.width&&fmt(a.width*r.scale)+' pt',a.overprint!=null&&(a.overprint?'Überdrucken':'Aussparen')].filter(Boolean).join(', ');
       return 'S. '+r.page+' '+describe(r)+' → '+change;
     });
@@ -275,7 +356,7 @@ function cursor(){
   direct('Select').setAttribute('aria-pressed',String(mode==='select'));
   direct('Sample').setAttribute('aria-pressed',String(mode==='sample'));
   if(!ui('Panel').open){marker.hidden=true;closeCompare();}
-  if(mode)hint(mode==='sample'?'Zielfarbe im Motiv anklicken.':'Deckende Fläche, Kontur oder Schrift anklicken.');
+  if(mode)hint(mode==='sample'?'Zielfarbe im Motiv anklicken.':'Fläche, Kontur, Bild oder Schrift anklicken.');
 }
 ui('Panel').addEventListener('toggle',cursor);
 ui('Tool').onchange=cursor;
@@ -314,7 +395,8 @@ preview.addEventListener('click',event=>{
       inventory(plan);
       ui('Mark').value=hit;
       ui('Scope').value='one';
-      ui('Action').value='replace';
+      ui('Action').value=mark.side==='image'?'scale':'replace';
+      setSize(mark);
       ui('List').open=ui('Plates').open=false;
       fillInks(sampleCMYK(mark));
       markAt(x,y);
@@ -323,6 +405,7 @@ preview.addEventListener('click',event=>{
       refresh();
       ui('Status').textContent='Ausgewählt · '+describe(mark);
     }else{
+      if(mark.side==='image'){hint('Pipette nur für einzelne Druckfarben verfügbar.');return;}
       hint('Pipette · '+label(mark));
       const values=sampleCMYK(mark);
       if(!values){

@@ -1,4 +1,4 @@
-import {operatorTasks,taskTitle,lights,remedy,groupFindings,resultEntry,reviewText} from './preflight_help.mjs';
+import {documentFacts,operatorTasks,taskTitle,lights,remedy,groupFindings,resultEntry,reviewText} from './preflight_help.mjs';
 import {normalizedPoint} from './overlay.mjs';
 const $ = id => document.getElementById(id);
 const colors = {MediaBox:'#a5afc3',CropBox:'#a9a0ff',TrimBox:'#20a66b',BleedBox:'#e85c5c',ArtBox:'#db9e24'};
@@ -320,7 +320,28 @@ async function prepareEdit(){if(!report||!file)return;clearEdit();let options;tr
 async function applyEdit(){if(!editDraft||!$('approveEdit').checked)return;const ctx=begin(),params=new URLSearchParams(editDraft.params);params.set('token',editDraft.token);params.set('approve','1');try{const response=await request('/api/edit?'+params,ctx.signal),blob=await response.blob();if(ctx.id!==version)return;const url=URL.createObjectURL(blob),link=el('a');link.href=url;link.download=file.name.replace(/\.pdf$/i,'')+'-korrigiert.zip';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);clearEdit();await reviewCopy(file,blob,'Seiten bearbeitet');}catch(e){if(ctx.id===version&&e.name!=='AbortError'){clearEdit();showStatus(e.message,true);}}finally{if(ctx.id===version)controls(false);}}
 for(const id of ['editOperation','editDegrees','blankWidth','blankHeight'])$(id).addEventListener('change',clearEdit);$('approveEdit').addEventListener('change',editControls);$('prepareEdit').addEventListener('click',prepareEdit);$('applyEdit').addEventListener('click',applyEdit);
 export function currentPDF(){return {file,report,page};}
-function drawReport(){document.dispatchEvent(new Event("pdf-report-changed"));const current=report?.pages[page-1];$('boxes').replaceChildren();$('results').replaceChildren();$('bleed').textContent='';drawPreflight();updateFreshness();drawObjects();drawProposals();editControls();if(!current){$('results').textContent='Noch keine Datei geprüft.';return;}
+function drawInfo(){
+  const panel=$('pdfInfo');
+  panel.hidden=!report;
+  if(!report){$('infoDetails').open=false;return;}
+  const facts=documentFacts(report,page);
+  $('infoPage').textContent=facts.header;
+  $('infoScope').textContent=facts.scope;
+  const rows=(id,values)=>{
+    const node=$(id);
+    node.replaceChildren();
+    for(const [key,value,warn] of values){
+      const detail=el('dd',value,warn?'attention':'');
+      detail.title=value;
+      node.append(el('dt',key),detail);
+    }
+  };
+  rows('pageFacts',facts.pageRows);
+  rows('documentFacts',facts.rows);
+  $('infoDetails').querySelector('summary').textContent=report.preflight?.fonts.length?'Schriftnamen und technische Details':'Technische Details';
+  rows('extraFacts',facts.details);
+}
+function drawReport(){drawInfo();document.dispatchEvent(new Event("pdf-report-changed"));const current=report?.pages[page-1];$('boxes').replaceChildren();$('results').replaceChildren();$('bleed').textContent='';drawPreflight();updateFreshness();drawObjects();drawProposals();editControls();if(!current){$('results').textContent='Noch keine Datei geprüft.';return;}
   for(const [name,box] of Object.entries(current.boxes||{})){const item=el('label');const input=el('input');input.type='checkbox';input.checked=enabled.has(name);input.setAttribute('aria-label',name+' anzeigen');input.addEventListener('change',()=>{input.checked?enabled.add(name):enabled.delete(name);drawOverlays();});const swatch=el('span',null,'swatch');swatch.style.setProperty('--box-color',colors[name]);const info=el('span',`${box.size_mm.map(fmt).join(' × ')} mm${box.source.startsWith('default:')?' · Ersatz':''}`,'box-info');item.title=labels[name];item.append(input,swatch,el('span',name),info);$('boxes').append(item);}
   if(current.bleed_box_margins_mm_pdf_left_bottom_right_top){$('bleed').textContent='Box-Abstände (PDF-Koordinaten L/U/R/O): '+current.bleed_box_margins_mm_pdf_left_bottom_right_top.map(fmt).join(' / ')+' mm. Kein Nachweis für vorhandenen Bildbeschnitt.';}
   if(current.issues.length===0)$('results').append(el('div','Keine Geometriehinweise auf dieser Seite.','result good'));

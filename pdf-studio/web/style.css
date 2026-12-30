@@ -269,3 +269,20 @@ body[data-tool=impose]:has(#imposePreviewWrap:not([hidden])) :is(#imposeApproval
 #imposeBleed{max-width:78px}
 #imposeDetails label:has(>#imposeCrop),#imposeDetails label:has(>#imposeReg){display:inline-flex;font-size:12px}
 #settings:not([open]){margin-bottom:0}
+
+#inspector #pdfInfo{margin:0 0 12px;border:1px solid #3c4353;border-radius:8px;background:#1c1f27;padding:0 10px}
+#pdfInfo>summary{font-size:13px;font-weight:650;color:#edf0fa;padding:9px 0}
+#infoPage{float:right;font-size:11px;color:#bcc7ff;font-weight:500;line-height:19px}
+#pdfInfo dl,#bleedSizes{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;font-size:12px;line-height:1.4;margin:0;font-variant-numeric:tabular-nums}
+#pdfInfo dt,#bleedSizes dt{color:#acb5c9}
+#pdfInfo dd,#bleedSizes dd{margin:0;text-align:right;overflow-wrap:anywhere;color:#f1f3fc;font-weight:550;white-space:pre-line}
+#pdfInfo dd.attention{color:#ffda87}
+#infoScope{margin:7px 0 5px;padding-top:6px;border-top:1px solid var(--line);font-size:11px;color:#bcc7ff}
+#pdfInfo #infoDetails{margin:0}
+#infoDetails summary{font-size:12px;padding:8px 0}
+#pdfInfo #extraFacts{margin-bottom:10px;display:block;max-height:230px;overflow:auto}
+#pdfInfo #extraFacts dd{text-align:left;margin-bottom:8px;font-weight:400}
+#bleedSizes:not(:empty){padding:10px;background:#191d25;border-radius:6px;margin-top:12px}
+#inspector [data-panel=report]{padding-top:10px}
+#inspector #reportTitle{margin-bottom:3px}
+#preflight .pf-light{padding:5px 2px}

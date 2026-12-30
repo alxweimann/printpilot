@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Validate guided PDF fixes, sheet preview and isolation guards
+      - name: Validate preflight document facts, bleed preview and isolation guards
         run: |
           node --check src/pdf-connection-21.mjs
           node --check ../pdf-studio/web/app.js

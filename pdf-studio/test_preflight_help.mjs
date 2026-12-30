@@ -87,3 +87,26 @@ test('operator sees one task per issue and can reach every affected page',()=>{
  assert.equal(taskTitle(tasks[0].entries[0]),'Endformat fehlt');
  assert.match(taskTitle(tasks[1].entries[0]),/Helvetica/);
 });
+import {documentFacts,bleedSizes} from './web/preflight_help.mjs';
+test('page-specific dimensions and document-wide resources remain separate',()=>{
+ const box={source:'defined',size_mm:[210,297]};
+ const p={boxes:{MediaBox:box,TrimBox:box,CropBox:box,BleedBox:box},issues:[],rotation:90,bleed_box_margins_mm_pdf_left_bottom_right_top:[2,1,4,3]};
+ const q={...p,boxes:{...p.boxes,TrimBox:{...box,source:'default:CropBox'}}};
+ const report={pages:[p,q],page_count:2,pdf_version:'1.6',preflight:{fonts:[{name:'/Sans',embedding:'embedded'},{name:'/Sans',embedding:'not_embedded'}],images:[{ppi:[300,180]}],findings:[],output_intents:[],colors:{DeviceCMYK:5,'Separation:/CutContour':2}}};
+ const a=documentFacts(report,1),b=documentFacts(report,2);
+ assert.match(a.header,/variieren/);
+ assert.equal(Object.fromEntries(a.pageRows).Beschnitt,'1 / 2 / 3 / 4 mm (L/O/R/U)');
+ assert.equal(Object.fromEntries(b.pageRows).Endformat,'TrimBox fehlt');
+ const all=Object.fromEntries(a.rows);
+ assert.equal(all.Sonderfarben,'CutContour');
+ assert.match(all.Schriften,/1 nicht eingebettet/);
+ assert.match(all.Bilder,/180 ppi/);
+ assert.deepEqual(a.rows,b.rows);
+ assert.deepEqual(documentFacts({...report,preflight:null},2).rows,[]);
+});
+test('bleed preview respects rotation, origin and unit',()=>{
+ const original=[-10,0,62,144],larger=[-46,-36,98,180];
+ const sizes=Object.fromEntries(bleedSizes({trim_pdf:original,old_media_pdf:original,new_media_pdf:larger,new_crop_pdf:larger,new_bleed_pdf:larger,rotation:90,user_unit:2}));
+ assert.equal(sizes.Medienformat,'101,6 × 50,8 mm → 152,4 × 101,6 mm');
+ assert.equal(sizes.BleedBox,'152,4 × 101,6 mm');
+});

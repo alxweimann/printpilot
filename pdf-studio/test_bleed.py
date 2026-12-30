@@ -20,6 +20,29 @@ class BleedTests(unittest.TestCase):
         w.write(self.source)
     def execute(self,plan):
         h=digest(self.source);r=apply(self.source,plan,self.output,self.audit,True);self.assertEqual(digest(self.source),h);self.assertEqual(r['output_sha256'],digest(self.output));self.assertFalse(r['production_approved']);return r
+    def test_a4_three_mm_output_boxes(self):
+        from geometry import mm_to_pt
+        w=PdfWriter()
+        for rotation in (0,90,180,270):
+            page=w.add_blank_page(float(mm_to_pt(210)),float(mm_to_pt(297)))
+            page[N('/TrimBox')]=Rect(page.mediabox)
+            page.rotate(rotation)
+            content=Stream()
+            content.set_data(b'0 0 1 rg 0 0 596 842 re f')
+            page[N('/Contents')]=w._add_object(content)
+        w.write(self.source)
+        result=self.execute(make_plan(self.source,'mirror',[3]*4))
+        for before,after in zip(result['before']['pages'],result['after']['pages']):
+            self.assertEqual(before['boxes']['TrimBox'],after['boxes']['TrimBox'])
+            self.assertEqual(after['issues'],[])
+            for name in ('MediaBox','CropBox','BleedBox'):
+                size=after['boxes'][name]['size_mm']
+                expected=(303,216) if after['rotation']%180 else (216,303)
+                for value,mm in zip(size,expected):
+                    self.assertAlmostEqual(float(value),mm,places=4)
+            for margin in after['bleed_box_margins_mm_pdf_left_bottom_right_top']:
+                self.assertAlmostEqual(float(margin),3,places=4)
+
     def test_asymmetric_mirror_and_trim_unchanged(self):
         self.fixture();plan=make_plan(self.source,'mirror',[3,2,1,4]);a=plan['actions'][0];self.assertEqual(len(a['bands']),8);r=self.execute(plan);self.assertEqual(r['before']['pages'][0]['boxes']['TrimBox'],r['after']['pages'][0]['boxes']['TrimBox']);m=list(map(float,r['after']['pages'][0]['bleed_box_margins_mm_pdf_left_bottom_right_top']));self.assertEqual([round(x,4) for x in m],[3,4,1,2]);self.assertFalse(r['artwork_coverage_verified'])
     def test_rotation_and_user_unit(self):

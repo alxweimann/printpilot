@@ -232,3 +232,75 @@ export function taskTitle(f){
   const detail=f.font||f.ppi?.join(' × ')||f.family;
   return title+(detail?' · '+String(detail).replace(/^\//,'').replace(/^Separation:\//,'')+(f.ppi?' ppi':''):'');
 }
+
+const decimal=new Intl.NumberFormat('de-DE',{maximumFractionDigits:2});
+const mm=v=>decimal.format(Math.abs(Number(v))<.005?0:v);
+const dimensions=size=>size.map(mm).join(' × ')+' mm';
+const compact=list=>list.slice(0,2).join(' · ')+(list.length>2?' +'+(list.length-2):'');
+const inkNames={DeviceRGB:'RGB',DeviceCMYK:'CMYK',DeviceGray:'Grau',unknown:'Unbekannt'};
+function inkName(f){
+  if(f.startsWith('Separation:'))return f.slice(11).replace(/^\//,'');
+  if(f.startsWith('Indexed/'))return 'Indiziert · '+inkName(f.slice(8));
+  return inkNames[f]||f.replace('ICCBased/','ICC · Kanäle ').replace('DeviceN:','DeviceN ');
+}
+
+export function documentFacts(report,page){
+  const current=report.pages[page-1],boxes=current?.boxes,pf=report.preflight;
+  const rows=[],details=[];
+  const mixed=new Set(report.pages.map(p=>p.boxes?['TrimBox','MediaBox','BleedBox'].map(k=>p.boxes[k].source+dimensions(p.boxes[k].size_mm)).join('|'):'?')).size>1;
+  const defined=k=>boxes?.[k]?.source==='defined';
+  if(boxes){
+    rows.push(['Endformat',defined('TrimBox')?dimensions(boxes.TrimBox.size_mm):'TrimBox fehlt',!defined('TrimBox')]);
+    rows.push(['Medienformat',dimensions(boxes.MediaBox.size_mm)]);
+    let margin='BleedBox fehlt';
+    if(defined('BleedBox')&&!defined('TrimBox'))margin='Endformat fehlt';
+    if(defined('BleedBox')&&defined('TrimBox')){
+      const m=current.bleed_box_margins_mm_pdf_left_bottom_right_top;
+      const order={0:[0,3,2,1],90:[1,0,3,2],180:[2,1,0,3],270:[3,2,1,0]}[current.rotation];
+      const values=order.map(i=>mm(m[i]));
+      margin=new Set(values).size===1?values[0]+' mm rundum':values.join(' / ')+' mm (L/O/R/U)';
+    }
+    rows.push(['Beschnitt',margin,!defined('BleedBox')||!defined('TrimBox')||pf?.findings.some(f=>f.page===page&&f.code==='BLEED_BOX_TOO_SMALL')||current.issues.some(i=>i.includes('OUTSIDE'))]);
+    details.push(['Sichtbereich',dimensions(boxes.CropBox.size_mm)],['BleedBox',defined('BleedBox')?dimensions(boxes.BleedBox.size_mm):'Nicht definiert'],['Drehung',current.rotation+'°']);
+  }else rows.push(['Format','Geometrie ungültig',true]);
+  const pageRows=rows.splice(0);
+  const header='Seite '+page+' von '+report.page_count+(mixed?' · Rahmen variieren':'');
+  if(!pf)return {header,pageRows,rows,details,scope:'Nur Geometrie · PDF '+report.pdf_version};
+  const colors=Object.keys(pf.colors),spots=colors.filter(f=>/^(Separation:|DeviceN:)/.test(f));
+  const process=colors.filter(f=>!/^(Separation:|DeviceN:)/.test(f)).map(inkName);
+  rows.push(['Farbräume',compact(process)|| (spots.length?'Nur Sonderfarben erkannt':'Keine erkannt')]);
+  if(spots.length)rows.push(['Sonderfarben',compact(spots.map(inkName))]);
+  if(colors.length)details.push(['Alle Farbräume',colors.map(inkName).join(' · ')]);
+  const fonts=new Map();
+  for(const entry of pf.fonts){
+    const status=entry.embedding==='not_embedded'?2:entry.embedding==='embedded'?0:1;
+    fonts.set(entry.name,Math.max(status,fonts.get(entry.name)||0));
+  }
+  const missing=[...fonts.values()].filter(i=>i===2).length;
+  const unknown=[...fonts.values()].filter(i=>i===1).length;
+  const fontSummary=[fonts.size+' erkannt'];
+  if(missing)fontSummary.push(missing+' nicht eingebettet');
+  if(unknown)fontSummary.push(unknown+' ungeklärt');
+  if(fonts.size&&!missing&&!unknown)fontSummary.push('eingebettet');
+  rows.push(['Schriften',fonts.size?fontSummary.join(' · '):'Keine erkannt',!!(missing||unknown)]);
+  const names=[...fonts].sort((a,b)=>b[1]-a[1]);
+  if(names.length)details.push(['Schriftnamen',names.map(([n,s])=>n.replace(/^\//,'')+' · '+['eingebettet','ungeklärt','nicht eingebettet'][s]).join('\n')]);
+  const min=pf.images.reduce((v,i)=>Math.min(v,...i.ppi),Infinity);
+  rows.push(['Bilder',pf.images.length?pf.images.length+' · min. '+mm(min)+' ppi':'Keine erkannt',pf.findings.some(f=>f.code==='LOW_IMAGE_RESOLUTION')]);
+  const profiles=pf.output_intents.filter(i=>i.icc_present).map(i=>(i.icc?.description||i.identifier||'ICC-Profil')+(i.icc_status==='parsed'?'':' (ungeprüft)'));
+  rows.push(['Ausgabeprofil',compact(profiles)||'Fehlt',!profiles.length]);
+  if(profiles.length>2)details.push(['Ausgabeprofile',profiles.join('\n')]);
+  details.push(['PDF/X',pf.pdfx_declared?String(pf.pdfx_declared)+' · ungeprüft':'Keine Deklaration erkannt']);
+  if(pf.findings.some(f=>f.code==='OVERPRINT_ENABLED'))details.push(['Überdrucken','Erkannt']);
+  if(pf.findings.some(f=>f.rule==='transparency'))details.push(['Transparenz','Erkannt']);
+  return {header,pageRows,rows,details,scope:'Dokument · PDF '+report.pdf_version+(pf.report_truncated?' · Bericht gekürzt':' · Teilprüfung')};
+}
+
+export function bleedSizes(a){
+  function size(box){
+    const [l,b,r,t]=box.map(Number),factor=Number(a.user_unit)*25.4/72;
+    const pair=[(r-l)*factor,(t-b)*factor];
+    return dimensions(a.rotation%180?pair.reverse():pair);
+  }
+  return [['Endformat',size(a.trim_pdf)+' · unverändert'],['Medienformat',size(a.old_media_pdf)+' → '+size(a.new_media_pdf)],['BleedBox',size(a.new_bleed_pdf)],['Sichtbereich',size(a.new_crop_pdf)]];
+}

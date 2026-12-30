@@ -71,3 +71,63 @@ export function groupFindings(findings){
   const sorted=[...groups.values()].sort((a,b)=>lights[a.severity].rank-lights[b.severity].rank);
   return sorted;
 }
+
+// Resolve only the source pages actually used by the selected imposition.
+export function sheetSources(report,o){
+  const used=new Map();
+  function add(n,bleed=o.bleed_mm){
+    if(n==null)return;
+    const p=report.pages[n-1];
+    if(!p?.boxes)throw Error('Bitte die Quellseite '+n+' und ihre Seitenrahmen prüfen.');
+    used.set(n,Math.max(used.get(n)||0,Number(bleed)));
+  }
+  if(o.jobs||o.slots){
+    for(const j of o.jobs||o.slots){
+      add(j.page,j.bleed_mm);
+      if(o.duplex)add(j.back_page,j.bleed_mm);
+    }
+  }else if(o.start_page!=null){
+    if(o.end_page<o.start_page||o.end_page>report.pages.length)throw Error('Bitte den Seitenbereich prüfen.');
+    for(let n=o.start_page;n<=o.end_page;n++)add(n);
+    for(const n of o.cover_pages||o.cover?.pages||[])add(n,o.cover_bleed_mm??o.cover?.bleed_mm);
+  }else{add(o.page);add(o.back_page);}
+  const missing=[],short=[];
+  for(const [n,mm] of used){
+    const p=report.pages[n-1],boxes=p.boxes;
+    const absent=boxes.TrimBox.source!=='defined';
+    if(absent)missing.push(p);
+    if(mm>0&&(absent||boxes.BleedBox.source!=='defined'||
+      p.bleed_box_margins_mm_pdf_left_bottom_right_top.some(m=>Number(m)+0.00001<mm)))short.push(n);
+  }
+  return {missing,short};
+}
+
+export function withoutBleed(options){
+  const o=structuredClone(options);
+  o.bleed_mm='0';
+  if(o.cover)o.cover.bleed_mm='0';
+  if(o.cover_pages)o.cover_bleed_mm='0';
+  for(const j of o.jobs||[])j.bleed_mm='0';
+  return o;
+}
+
+// Keep the original in the inspector. Only the imposition plan, preview and
+// export use the same validated temporary copy from the local 7.7 service.
+export async function sheetCopy(file,report,missing,size,send){
+  let source=report.source_sha256;
+  const pages=missing.length===report.pages.length?[0]:missing.map(p=>p.page);
+  for(const page of pages){
+    const options={operation:'define_trim',page};
+    if(size)options.size_mm=size;
+    const params=new URLSearchParams({source,options:JSON.stringify(options)});
+    const {token}=await (await send('edit-plan',params,file)).json();
+    params.set('token',token);
+    params.set('approve','1');
+    params.set('copy','1');
+    file=await (await send('edit',params,file)).blob();
+    if(file.type!=='application/pdf')throw Error('Für die Endformatkorrektur bitte Dienst 7.7 starten.');
+    const bytes=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+    source=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+  }
+  return {file,source};
+}

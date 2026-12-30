@@ -20,3 +20,40 @@ test('show distinct findings per page with repeated hits grouped',()=>{
  assert.deepEqual(groupFindings([f,f,{...f,font:'b'},{...f,page:2}]).map(x=>x.occurrences),[2,1,1]);
  assert.equal(path('TRIMBOX_MISSING'),'define');
 });
+
+import {sheetSources,withoutBleed,sheetCopy} from './web/preflight_help.mjs';
+const pages=[1,2,3,4].map(page=>({page,boxes:{TrimBox:{source:page===2?'defined':'default:CropBox'},BleedBox:{source:'defined'}},bleed_box_margins_mm_pdf_left_bottom_right_top:['3','3','3','3']}));
+test('use just the requested fronts, backs, ranges, inserts and covers',()=>{
+ const inspect=o=>sheetSources({pages},{bleed_mm:3,...o});
+ assert.deepEqual(inspect({page:2}),{missing:[],short:[]});
+ assert.deepEqual(inspect({page:2,back_page:3}).short,[3]);
+ assert.deepEqual(inspect({start_page:2,end_page:3,cover:{pages:[1,4],bleed_mm:0}}).missing.map(p=>p.page),[3,1,4]);
+ assert.deepEqual(inspect({slots:[{page:1,back_page:3},{page:1},{page:null}],duplex:true}).short,[1,3]);
+ assert.deepEqual(inspect({jobs:[{page:2,bleed_mm:4},{page:4,bleed_mm:0}]}).short,[2]);
+ assert.throws(()=>inspect({page:5}));
+});
+test('zero bleed overrides are scoped to one calculation',()=>{
+ const original={bleed_mm:'3',cover:{bleed_mm:'3'},jobs:[{bleed_mm:'1'}]};
+ const applied=withoutBleed(original);
+ assert.deepEqual([applied.bleed_mm,applied.cover.bleed_mm,applied.jobs[0].bleed_mm],['0','0','0']);
+ assert.equal(original.jobs[0].bleed_mm,'1');
+});
+test('working copy only touches missing pages, uses one request pair for full document',async()=>{
+ const selected=[];
+ const send=async(stage,params,file)=>{
+   if(stage==='edit-plan'){
+     selected.push(JSON.parse(params.get('options')).page);
+     return Response.json({token:'ok'});
+   }
+   assert.equal(params.get('token'),'ok');
+   assert.equal(params.get('approve'),'1');
+   return new Response(new Blob([file,'x'],{type:'application/pdf'}));
+ };
+ const file=new Blob(['original']);
+ const d=await sheetCopy(file,{pages},[pages[0],pages[2]],null,send);
+ assert.deepEqual(selected,[1,3]);
+ assert.equal(await d.file.text(),'originalxx');
+ assert.equal(await file.text(),'original');
+ await sheetCopy(file,{pages},pages,null,send);
+ assert.equal(selected.at(-1),0);
+});

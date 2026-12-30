@@ -43,6 +43,21 @@
 <p class="small muted">Eigene Profile bleiben in diesem Browser. Für andere Geräte die Bibliothek als JSON übertragen.</p>
 </details><p class="small muted" id="machineActive" role="status"></p>
 <p id="imposeSource" class="small muted">Aktuelle PDF-Seite als Nutzen.</p>
+<div id="sheetHelp" hidden>
+<strong id="sheetTitle"></strong>
+<p id="sheetReason"></p>
+<div id="sheetTrim">
+<label>Endformat für Seiten ohne TrimBox<select id="sheetChoice"><option value="crop">Sichtbereich übernehmen</option><option value="custom">Eigene Maße · zentriert</option></select></label>
+<div class="dimensions" id="sheetSize" hidden>
+<label>Breite (mm)<input type="number" id="sheetW" min="0.01" step="any" required></label>
+<label>Höhe (mm)<input type="number" id="sheetH" min="0.01" step="any" required></label>
+</div>
+<p class="small">Bei Schnittmarken oder enthaltenem Beschnitt die Maße prüfen. Das Original bleibt unverändert.</p>
+</div>
+<p id="sheetBleed"></p>
+<button type="button" class="button primary wide" id="sheetContinue"></button>
+<button type="button" class="button wide" id="sheetKeep" hidden>Mit eingestelltem Beschnitt berechnen</button>
+</div>
 <div id="imposeRangeFields" class="dimensions" hidden><label>Erste PDF-Seite<input id="imposeStart" type="number" min="1" max="1000" step="1" value="1" required></label><label>Letzte PDF-Seite<input id="imposeEnd" type="number" min="1" max="1000" step="1" value="1" required></label></div><div id="imposeCutFields" hidden>
 <label>Max. Bogen pro Schneidestapel<input id="imposeStackHeight" type="number" min="1" max="1000" step="1" value="100" required></label>
 <label>Reihenfolge der geschnittenen Teilstapel<select id="imposeSlotOrder"><option value="row">Zeilenweise · links nach rechts, oben nach unten</option><option value="column">Spaltenweise · oben nach unten, links nach rechts</option></select></label>

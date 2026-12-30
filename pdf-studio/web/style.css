@@ -201,3 +201,10 @@ details{margin:0 0 16px}summary{cursor:pointer;color:var(--accent);font-size:13p
  #dock{position:static;display:block;width:100%;max-height:48dvh;scroll-margin-top:135px}
  #inspector,#canvas{scroll-margin-top:135px}
 }
+#sheetHelp{background:#2c303d;border:1px solid #474e66;border-radius:8px;padding:12px;margin:12px 0;font-size:13px;overflow-wrap:anywhere}
+#sheetHelp p{margin:6px 0}
+#sheetHelp #sheetBleed{color:#ffda87}
+#sheetHelp .dimensions{margin:0}
+#sheetHelp button{margin-top:7px;line-height:1.35}
+#sheetHelp select{margin-top:5px}
+#imposeStatus.error{color:#ffb6b6}

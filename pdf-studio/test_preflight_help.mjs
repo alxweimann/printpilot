@@ -57,3 +57,23 @@ test('working copy only touches missing pages, uses one request pair for full do
  await sheetCopy(file,{pages},pages,null,send);
  assert.equal(selected.at(-1),0);
 });
+import {reviewText,resultEntry} from './web/preflight_help.mjs';
+test('report grouped counts and keep partial results explicit',()=>{
+ const make=(codes,report_truncated=false)=>({preflight:{profile:'offset',report_truncated,findings:codes.map(code=>({page:1,severity:'error',code}))}});
+ assert.match(reviewText(make(['a','a','b']),make(['a'])),/2 → 1/);
+ assert.doesNotMatch(reviewText(make(['a','a','b']),make(['a'],true)),/→/);
+ assert.match(reviewText(null,{}),/geometrie/i);
+});
+test('offer real tool shortcuts for supported artwork',()=>{
+ assert.equal(remedy({code:'SPOT_COLOR',family:'Separation:/CutContour'},report)[2],'cut');
+ assert.equal(remedy({code:'LOW_IMAGE_RESOLUTION',corners_pdf:[[1,2]],ppi:[150,150],minimum_ppi:300},report)[2],'image');
+});
+
+test('read the expected output only and reject damaged downloads',async()=>{
+ const data=Buffer.from('UEsDBBQAAAAIABKTnl060mbSCwAAAAkAAAANAAAAY29ycmVjdGVkLnBkZlMNcHHTLUktLgEAUEsDBBQAAAAIABKTnl1Dv6ajBAAAAAIAAAAKAAAAb3RoZXIuanNvbquuBQBQSwECFAMUAAAACAASk55dOtJm0gsAAAAJAAAADQAAAAAAAAAAAAAAgAEAAAAAY29ycmVjdGVkLnBkZlBLAQIUAxQAAAAIABKTnl1Dv6ajBAAAAAIAAAAKAAAAAAAAAAAAAACAATYAAABvdGhlci5qc29uUEsFBgAAAAACAAIAcwAAAGIAAAAAAA==','base64');
+ assert.equal(await (await resultEntry(new Blob([data]),'corrected.pdf')).text(),'%PDF-test');
+ await assert.rejects(resultEntry(new Blob([data]),'imposed.pdf'));
+ data[46]^=1;
+ await assert.rejects(resultEntry(new Blob([data]),'corrected.pdf'));
+ await assert.rejects(resultEntry(new Blob(['bad']),'corrected.pdf'));
+});

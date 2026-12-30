@@ -208,3 +208,10 @@ details{margin:0 0 16px}summary{cursor:pointer;color:var(--accent);font-size:13p
 #sheetHelp button{margin-top:7px;line-height:1.35}
 #sheetHelp select{margin-top:5px}
 #imposeStatus.error{color:#ffb6b6}
+#review{background:#292f42;border:1px solid #444f70;border-radius:8px;margin:0 0 14px;padding:12px;font-size:13px}
+#review [hidden]{display:none}
+#reviewBody{margin-top:5px;color:#d4dbec}
+#review details{max-height:210px;overflow:auto;cursor:pointer;margin-top:8px}
+.reviewButtons{display:flex;flex-wrap:wrap;gap:6px}
+.reviewButtons button{margin-top:9px;padding:6px 9px}
+#reviewSave{background:var(--accent);color:#171a2a}

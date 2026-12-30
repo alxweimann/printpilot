@@ -157,6 +157,10 @@ def main():
                 with tab.expect_download(timeout=90000) as downloaded:
                     tab.locator('#applyEdit').click()
                 assert downloaded.value.suggested_filename.endswith('-korrigiert.zip')
+                expect(tab.locator('#reviewTitle')).to_contain_text('erneut geprüft',timeout=30000)
+                expect(tab.locator('#reviewSave')).to_be_visible()
+                tab.locator('#reviewUndo').click()
+                expect(tab.locator('#paper')).to_be_visible(timeout=20000)
                 tab.locator('[data-tool="impose"]').click()
                 tab.locator('#imposeBleed').fill('1')
                 tab.locator('#imposePlan').click()

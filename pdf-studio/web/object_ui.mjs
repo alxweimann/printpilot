@@ -1,5 +1,5 @@
 import {Versions,sampleCMYK,inkChip} from './object_state.mjs';
-import {currentPDF,selectFile,openSelection} from './app.js';
+import {reviewCopy,currentPDF,selectFile,openSelection} from './app.js';
 const ui = name => document.getElementById('obj'+name);
 const fmt = n => n.toLocaleString('de-DE',{maximumFractionDigits:3});
 const percent = values => values.map(v=>fmt(v*100)).join(' / ')+' %';
@@ -224,7 +224,7 @@ async function run(payload,done,stage='plan'){
     const response=await fetch('/api/pdf-color-'+stage+'?'+query,{method:'POST',headers:{'Content-Type':'application/pdf'},body:file});
     if(!response.ok) throw Error((await response.json()).error);
     const data=await (stage==='plan'?response.json():response.blob());
-    if(rev===revision){ui('Status').textContent='';done(data);}
+    if(rev===revision){ui('Status').textContent='';await done(data);}
   }catch(e){if(rev===revision){ui('Status').textContent=e.message;hint(e.message);}}
   finally{if(rev===revision) ui('Controls').disabled=false;}
 }
@@ -311,7 +311,7 @@ ui('Apply').onclick=()=>{
     link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),60000);
     resetPlan();
-    ui('Status').textContent='Kopie erstellt. Der aktuelle Stand bleibt geöffnet.';
+    return reviewCopy(currentPDF().file,blob,'Objekte bearbeitet');
   },'apply');
 };
 reset();
@@ -429,7 +429,7 @@ preview.addEventListener('click',event=>{
 document.addEventListener('pdf-file-selected',({detail})=>{
   if(detail!==versions.current) versions.open(detail);
 });
-document.addEventListener('trim-copy',({detail})=>versions.add(detail));
+document.addEventListener('working-copy',({detail})=>versions.add(detail));
 function openVersion(file){
   selectFile(file,currentPDF().page);
 }
@@ -437,11 +437,8 @@ ui('Undo').onclick=()=>openVersion(versions.move(-1));
 ui('Redo').onclick=()=>openVersion(versions.move(1));
 ui('Commit').onclick=()=>{
   if(!draft||!ui('Approve').checked) return;
-  run({...draft,approve:true},blob=>{
-    const file=new File([blob],'PrintPilot-Arbeitskopie.pdf',{type:'application/pdf'});
-    versions.add(file);
-    openVersion(file);
-  },'copy');
+  const source=currentPDF().file;
+  run({...draft,approve:true},blob=>reviewCopy(source,blob,'Objekte bearbeitet',{archive:false}),'copy');
 };
 ui('Save').onclick=()=>{
   const a=document.createElement('a');

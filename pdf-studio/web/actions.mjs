@@ -1,4 +1,4 @@
-import {currentPDF} from './app.js';
+import {reviewCopy,currentPDF,resultEntry} from './app.js';
 
 const $=key=>document.getElementById('act'+key);
 const edges=['mirror','stretch','background','marks','safety'];
@@ -229,7 +229,20 @@ $('Approve').onchange=()=>{$('Apply').disabled=!$('Approve').checked;};
 $('Apply').onclick=()=>task(async()=>{
   status('Kopien und Berichte werden erstellt …');
   const response=await send(true),failed=Number(response.headers.get('X-PrintPilot-Failed'));
-  download(await response.blob(),'PrintPilot-Stapel.zip');confirmState();
+  const blob=await response.blob();
+  download(blob,'PrintPilot-Stapel.zip');confirmState();
+  const summary=JSON.parse(await (await resultEntry(blob,'Stapelbericht.json')).text());
+  const output=node('div');
+  output.append(node('strong','Nachprüfung der Ausgabe'));
+  for(const row of summary.files){
+    output.append(node('p',row.name+' · '+(row.error?'Ausgelassen · '+row.error:
+      'Fehler '+row.before.errors+' → '+row.after.errors+' · Warnungen '+row.before.warnings+' → '+row.after.warnings+(row.truncated?' · Bericht gekürzt':''))));
+  }
+  $('Review').prepend(output);
+  if(fromCurrent&&files[0]===currentPDF().file&&!failed&&summary.files[0]?.count){
+    const changed=await reviewCopy(files[0],blob,'Aktionsliste angewendet',{entry:/^01-.*-Kopie[.]pdf$/});
+    if(changed)choose([]);
+  }
   status('ZIP erstellt. '+failed+' Fehler bei der Ausgabe. Details im Stapelbericht.');
 });
 try{

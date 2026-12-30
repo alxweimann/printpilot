@@ -1,4 +1,4 @@
-import {lights,remedy,groupFindings} from './preflight_help.mjs';
+import {lights,remedy,groupFindings,resultEntry,reviewText} from './preflight_help.mjs';
 import {normalizedPoint} from './overlay.mjs';
 const $ = id => document.getElementById(id);
 const colors = {MediaBox:'#a5afc3',CropBox:'#a9a0ff',TrimBox:'#20a66b',BleedBox:'#e85c5c',ArtBox:'#db9e24'};
@@ -36,6 +36,10 @@ function openTool(name){
   const details={impose:'imposeDetails',actions:'actPanel',color:'iccDetails'}[name];
   if(details)$(details).open=true;
   document.dispatchEvent(new CustomEvent('studio-tool',{detail:name}));
+  if(name==='bleed'){
+    const missing=report.pages[page-1]?.boxes?.TrimBox?.source!=='defined';
+    $('bleedPrerequisite').hidden=!missing;
+  }
   if(name==='trim'){
     setupTrim();
     $('directHint').textContent='Endformat an der gestrichelten Linie kontrollieren.';
@@ -61,6 +65,7 @@ function updateFreshness(){
   $('tools').inert=!ready;
   for(const section of inspector.querySelectorAll('[data-panel="report"]'))section.hidden=!!stale;
   if(!ready&&tool)openTool(null);
+  if(ready)$('bleedPrerequisite').hidden=report.pages[page-1]?.boxes?.TrimBox?.source==='defined';
 }
 const settingsPanel=$('profile').closest('section');
 for(const event of ['change','input'])settingsPanel.addEventListener(event,updateFreshness);
@@ -75,6 +80,7 @@ export function openSelection(mode='select'){
   $('objTool').dispatchEvent(new Event('change'));
   return true;
 }
+$('bleedSetTrim').onclick=()=>openTool('trim');
 $('directSelect').onclick=()=>openSelection();
 $('directSample').onclick=()=>openSelection('sample');
 $('directBleed').onclick=()=>{
@@ -82,7 +88,7 @@ $('directBleed').onclick=()=>{
   openTool('bleed');
   $('bleedDetails').open=true;
   document.dispatchEvent(new CustomEvent('direct-bleed',{detail:report.preflight?.settings.bleed_mm}));
-  reveal('bleedMode');
+  if(!$('bleedPrerequisite').hidden)reveal('bleedSetTrim');else reveal('bleedMode');
 };
 function choose(id,value){
   $(id).value=value;
@@ -126,10 +132,19 @@ async function resolveFinding(f,action){
       }
       reveal('pcLimit');
       break;
+    case 'cut':$('directCut').click();break;
+    case 'image':
+      if(openSelection()){
+        selectedObject=f.object_id;
+        drawObjects();drawOverlays();
+        $('directHint').textContent='Markiertes Bild anklicken und Größe prüfen. Das Layout kann sich ändern.';
+      }
+      break;
     case 'objects':
       openTool('objects');
       $('objPanel').open=true;
       $('objPlates').open=true;
+      $('objPlates').scrollIntoView({block:'start'});
       break;
     case 'define':openTool('trim');break;
     case 'target':
@@ -189,7 +204,7 @@ function drawFindings(target,pf){
     const end=Math.min(items.length,index+30);
     for(;index<end;index++){
       const f=items[index],row=el('div',null,'result pf-row pf-'+f.severity);
-      const detail=f.font||f.family||(f.ppi?f.ppi.map(fmt).join(' × ')+' ppi':'');
+      const detail=f.font||(f.ppi?f.ppi.map(fmt).join(' × ')+' ppi':f.family||'');
       const heading=el('div',null,'pf-heading');
       heading.append(el('strong',lights[f.severity].label));
       if(f.occurrences>1)heading.append(el('span',f.occurrences+' ×'));
@@ -208,6 +223,11 @@ function drawFindings(target,pf){
         fix.onclick=()=>resolveFinding(f,action);
         row.append(fix);
       }
+      if(!action&&['FONT_NOT_EMBEDDED','CONTENT_SCAN_INCOMPLETE','LOW_IMAGE_RESOLUTION'].includes(f.code)){
+        const replace=el('button','Neu exportierte PDF prüfen','pf-fix');
+        replace.onclick=()=>$('file').click();
+        row.append(replace);
+      }
       list.append(row);
     }
     more.hidden=index===items.length;
@@ -217,8 +237,8 @@ function drawFindings(target,pf){
   append();
 }
 
-async function inspect(reset=false){if(!file)return;let query;try{query=targetQuery();}catch(e){showStatus(e.message,true);return;}clearEdit();report=null;drawReport();const ctx=begin();clearImage();$('empty').hidden=true;try{const response=await request('/api/inspect'+query,ctx.signal);const data=await response.json();if(ctx.id!==version)return;checkedQuery=query;report=data;selectedObject=null;clearEdit();if(reset)page=1;page=Math.min(page,report.page_count);drawReport();if(matchesProfile()){$('settings').open=false;inspector.scrollTop=0;}await loadPreview(ctx);}catch(e){if(ctx.id===version&&e.name!=='AbortError'){report=null;drawReport();openTool(null);$('empty').hidden=false;showStatus(e.message,true);}}finally{if(ctx.id===version)controls(false);}}
-export async function selectFile(selected,startPage=1){if(!selected)return;document.dispatchEvent(new CustomEvent('pdf-file-selected',{detail:selected}));controller?.abort();version++;clearImage();report=null;selectedObject=null;clearEdit();page=startPage;file=null;openTool(null);$('filename').textContent='Kein Dokument geöffnet';drawReport();if(selected.size===0||selected.size>100*1024*1024){$('empty').hidden=false;controls(false);showStatus('Datei fehlt oder überschreitet 100 MiB.',true);return;}file=selected;$('filename').textContent=selected.name;await inspect(false);}
+async function inspect(reset=false){if(!file)return;$('review').hidden=true;reviewId++;let query;try{query=targetQuery();}catch(e){showStatus(e.message,true);return;}clearEdit();report=null;drawReport();const ctx=begin();clearImage();$('empty').hidden=true;try{const response=await request('/api/inspect'+query,ctx.signal);const data=await response.json();if(ctx.id!==version)return;checkedQuery=query;report=data;selectedObject=null;clearEdit();if(reset)page=1;page=Math.min(page,report.page_count);drawReport();if(matchesProfile()){$('settings').open=false;inspector.scrollTop=0;}await loadPreview(ctx);}catch(e){if(ctx.id===version&&e.name!=='AbortError'){report=null;drawReport();openTool(null);$('empty').hidden=false;showStatus(e.message,true);}}finally{if(ctx.id===version)controls(false);}}
+export async function selectFile(selected,startPage=1){if(!selected)return;reviewId++;$('review').hidden=true;document.dispatchEvent(new CustomEvent('pdf-file-selected',{detail:selected}));controller?.abort();version++;clearImage();report=null;selectedObject=null;clearEdit();page=startPage;file=null;openTool(null);$('filename').textContent='Kein Dokument geöffnet';drawReport();if(selected.size===0||selected.size>100*1024*1024){$('empty').hidden=false;controls(false);showStatus('Datei fehlt oder überschreitet 100 MiB.',true);return;}file=selected;$('filename').textContent=selected.name;await inspect(false);}
 async function loadPreview(ctx){const current=report?.pages[page-1];if(!current?.boxes){clearImage();showStatus('Keine Vorschau: ungültige Seitengeometrie.',true);return;}let response;try{response=await request('/api/preview?page='+page,ctx.signal);const blob=await response.blob();if(ctx.id!==version)return;clearImage();imageURL=URL.createObjectURL(blob);$('preview').src=imageURL;await $('preview').decode();if(ctx.id!==version)return;$('paper').hidden=false;$('empty').hidden=true;resize();showStatus(`${report.page_count} Seite${report.page_count===1?'':'n'} · PDF ${report.pdf_version.replace('%PDF-','')}`);drawOverlays();}catch(e){if(ctx.id===version&&e.name!=='AbortError'){clearImage();showStatus(e.message,true);}}}
 async function move(delta){if(!report||page+delta<1||page+delta>report.page_count)return;const ctx=begin();page+=delta;if(tool==="trim")setupTrim();selectedObject=null;clearEdit();clearImage();drawReport();controls(true);try{await loadPreview(ctx);}finally{if(ctx.id===version)controls(false);}}
 
@@ -242,7 +262,7 @@ function clearEdit(){editDraft=null;$('editSummary').replaceChildren();$('approv
 function editOptions(){const operation=$('editOperation').value;if(operation==='trim'){const first=report.correction_plan.actions[0];return {operation,target:first.target_mm,tolerance:report.tolerance_mm};}if(operation==='rotate')return {operation,page,degrees:Number($('editDegrees').value)};if(operation==='remove_blank')return {operation,page};if(!$('blankWidth').checkValidity()||!$('blankHeight').checkValidity())throw Error('Gültiges Leerseitenformat eingeben.');return {operation,position:page,size_mm:[$('blankWidth').value,$('blankHeight').value]};}
 function editQuery(options,source){const params=new URLSearchParams({options:JSON.stringify(options),source});const pf=report?.preflight;if(pf){params.set('profile',pf.profile);const {bleed_mm,image_ppi,mono_ppi,rgb_level,levels,tac_limit}=pf.settings;params.set('settings',JSON.stringify({bleed_mm,image_ppi,mono_ppi,rgb_level,levels,tac_limit}));}return params;}
 async function prepareEdit(){if(!report||!file)return;clearEdit();let options;try{options=editOptions();}catch(e){showStatus(e.message,true);return;}const ctx=begin(),params=editQuery(options,report.source_sha256);try{const response=await request('/api/edit-plan?'+params,ctx.signal),data=await response.json();if(ctx.id!==version)return;editDraft={token:data.token,params:params.toString()};const actions=data.plan.actions;$('editSummary').append(el('p',`${actions.length} geplante Änderung${actions.length===1?'':'en'}`,'small muted'));for(const action of actions){let message=action.operation==='set_trim_box'?`Seite ${action.page}: TrimBox → ${action.target_mm.map(fmt).join(' × ')} mm`:action.operation==='rotate_page'?`Seite ${action.page}: ${action.before}° → ${action.after}°`:action.operation==='insert_blank'?`Leerseite an Position ${action.position}: ${action.size_mm.map(fmt).join(' × ')} mm`:`Leere Seite ${action.page} entfernen`;$('editSummary').append(el('div',message,'proposal'));}$('approvalLabel').hidden=false;showStatus('Korrekturplan erstellt. Bitte Änderungen prüfen und bestätigen.');}catch(e){if(ctx.id===version&&e.name!=='AbortError')showStatus(e.message,true);}finally{if(ctx.id===version)controls(false);}}
-async function applyEdit(){if(!editDraft||!$('approveEdit').checked)return;const ctx=begin(),params=new URLSearchParams(editDraft.params);params.set('token',editDraft.token);params.set('approve','1');try{const response=await request('/api/edit?'+params,ctx.signal),blob=await response.blob();if(ctx.id!==version)return;const url=URL.createObjectURL(blob),link=el('a');link.href=url;link.download=file.name.replace(/\.pdf$/i,'')+'-korrigiert.zip';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);clearEdit();showStatus('Korrektur kopiert und nachgeprüft. ZIP enthält PDF und Prüfprotokoll.');}catch(e){if(ctx.id===version&&e.name!=='AbortError'){clearEdit();showStatus(e.message,true);}}finally{if(ctx.id===version)controls(false);}}
+async function applyEdit(){if(!editDraft||!$('approveEdit').checked)return;const ctx=begin(),params=new URLSearchParams(editDraft.params);params.set('token',editDraft.token);params.set('approve','1');try{const response=await request('/api/edit?'+params,ctx.signal),blob=await response.blob();if(ctx.id!==version)return;const url=URL.createObjectURL(blob),link=el('a');link.href=url;link.download=file.name.replace(/\.pdf$/i,'')+'-korrigiert.zip';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);clearEdit();await reviewCopy(file,blob,'Seiten bearbeitet');}catch(e){if(ctx.id===version&&e.name!=='AbortError'){clearEdit();showStatus(e.message,true);}}finally{if(ctx.id===version)controls(false);}}
 for(const id of ['editOperation','editDegrees','blankWidth','blankHeight'])$(id).addEventListener('change',clearEdit);$('approveEdit').addEventListener('change',editControls);$('prepareEdit').addEventListener('click',prepareEdit);$('applyEdit').addEventListener('click',applyEdit);
 export function currentPDF(){return {file,report,page};}
 function drawReport(){document.dispatchEvent(new Event("pdf-report-changed"));const current=report?.pages[page-1];$('boxes').replaceChildren();$('results').replaceChildren();$('bleed').textContent='';drawPreflight();updateFreshness();drawObjects();drawProposals();editControls();if(!current){$('results').textContent='Noch keine Datei geprüft.';return;}
@@ -264,9 +284,9 @@ function drawOverlays(){const layer=$('overlays');layer.replaceChildren();const 
   const object=report?.preflight?.objects?.find(o=>o.id===selectedObject&&o.page===page);if(object?.corners_pdf){const corners=object.corners_pdf.map(([x,y])=>normalizedPoint(x,y,media,current.rotation));const xs=corners.map(v=>v[0]),ys=corners.map(v=>v[1]);const loX=Math.min(...xs),loY=Math.min(...ys),hiX=Math.max(...xs),hiY=Math.max(...ys);const marker=el('div',null,'object-mark');Object.assign(marker.style,{left:loX*100+'%',top:loY*100+'%',width:(hiX-loX)*100+'%',height:(hiY-loY)*100+'%'});layer.append(marker);}}
 
 function resize(){const img=$('preview');if(!img.naturalWidth)return;const canvas=$('canvas'),fit=Math.min((canvas.clientWidth-56)/img.naturalWidth,(canvas.clientHeight-56)/img.naturalHeight);const scale=$('zoom').value==='fit'?Math.max(.05,fit):Number($('zoom').value)/100;$('paper').style.width=Math.round(img.naturalWidth*scale)+'px';}
-$('file').addEventListener('change',e=>selectFile(e.target.files[0]));$('preset').addEventListener('change',()=>{const v=$('preset').value,custom=v==='custom';$('width').disabled=$('height').disabled=!custom;if(v&&!custom){[$('width').value,$('height').value]=v.split(',');}else if(!v){$('width').value=$('height').value='';}});$('check').addEventListener('click',()=>inspect());$('prev').addEventListener('click',()=>move(-1));$('next').addEventListener('click',()=>move(1));$('zoom').addEventListener('change',resize);window.addEventListener('resize',resize);const canvas=$('canvas');canvas.addEventListener('dragover',e=>{e.preventDefault();canvas.classList.add('drag');});canvas.addEventListener('dragleave',()=>canvas.classList.remove('drag'));canvas.addEventListener('drop',e=>{e.preventDefault();canvas.classList.remove('drag');selectFile(e.dataTransfer.files[0]);});
+$('file').addEventListener('change',e=>{const selected=e.target.files[0];e.target.value='';selectFile(selected);});$('preset').addEventListener('change',()=>{const v=$('preset').value,custom=v==='custom';$('width').disabled=$('height').disabled=!custom;if(v&&!custom){[$('width').value,$('height').value]=v.split(',');}else if(!v){$('width').value=$('height').value='';}});$('check').addEventListener('click',()=>inspect());$('prev').addEventListener('click',()=>move(-1));$('next').addEventListener('click',()=>move(1));$('zoom').addEventListener('change',resize);window.addEventListener('resize',resize);const canvas=$('canvas');canvas.addEventListener('dragover',e=>{e.preventDefault();canvas.classList.add('drag');});canvas.addEventListener('dragleave',()=>canvas.classList.remove('drag'));canvas.addEventListener('drop',e=>{e.preventDefault();canvas.classList.remove('drag');selectFile(e.dataTransfer.files[0]);});
 
-let trimBox=null,trimCopy=null;
+let trimBox=null;
 function setupTrim(){
   const box=report?.pages[page-1]?.boxes?.TrimBox;
   $('trimMode').value='crop';
@@ -289,7 +309,7 @@ function updateTrim(){
   const item=report?.pages[page-1],crop=item?.boxes?.CropBox;
   const fixed=$('trimMode').value==='crop';
   $('trimApply').disabled=true;
-  $('trimSave').hidden=!file||file!==trimCopy;
+
   $('trimNote').textContent='Keine gültige Seitengeometrie.';
   if(!crop){drawOverlays();return;}
   const fields=[$('trimW'),$('trimH')];
@@ -315,7 +335,7 @@ function updateTrim(){
   drawOverlays();
 }
 for(const id of ['trimMode','trimW','trimH','trimRange'])$(id).oninput=updateTrim;
-$('trimSave').onclick=()=>$('objSave').click();
+
 $('trimApply').onclick=async()=>{
   if(!trimBox||!matchesProfile()||editBusy)return;
   const options={operation:'define_trim',page:$('trimRange').value==='one'?page:0};
@@ -333,18 +353,127 @@ $('trimApply').onclick=async()=>{
     const blob=await (await request('/api/edit?'+params,ctx.signal)).blob();
     if(ctx.id!==version)return;
     if(blob.type!=='application/pdf')throw Error('Bitte PDF-Dienst 7.7 verwenden.');
-    trimCopy=new File([blob],file.name.replace(/(-Endformat)?\.pdf$/i,'')+'-Endformat.pdf',{type:'application/pdf'});
-    document.dispatchEvent(new CustomEvent('trim-copy',{detail:trimCopy}));
-    await selectFile(trimCopy,page);
-    if(file===trimCopy&&matchesProfile()){
-      openTool('trim');
-      $('trimNote').textContent='TrimBox gesetzt · '+plan.plan.actions.length+' Seite(n) geändert und PDF erneut geprüft.';
-    }
-  }catch(e){
-    if(ctx.id===version)$('trimNote').textContent=e.message;
-  }finally{
+    const source=file;
+    await reviewCopy(source,blob,'TrimBox gesetzt',{archive:false,followTrim:true});
+  }catch(e){if(ctx.id===version)$('trimNote').textContent=e.message;}
+  finally{
     settingsPanel.inert=dock.inert=false;
     $('tools').inert=!matchesProfile();
     if(ctx.id===version)controls(false);
   }
 };
+function suggestBleed(){
+      $('reviewNext').textContent='Beschnitt in der Vorschau prüfen';
+      $('reviewNext').hidden=false;
+      $('reviewNext').onclick=()=>$('directBleed').click();
+      if(report.preflight?.settings.bleed_mm>0&&report.preflight.settings.bleed_mm<=30){
+        $('reviewNext').onclick=()=>resolveFinding({page},'mirror');
+      }else $('reviewNext').textContent='Beschnitt einstellen';
+}
+
+// Validate the new copy under the same settings before replacing the workspace.
+// A late result must never replace a different document or a newer revision.
+let reviewId=0;
+function reviewBanner(title,body,save=false){
+  $('reviewTitle').textContent=title;
+  $('reviewBody').textContent=body;
+  $('reviewSave').hidden=!save;
+  $('reviewUndo').hidden=!save;
+  $('reviewNext').hidden=true;
+  $('review').hidden=false;
+  inspector.scrollTop=0;
+}
+$('reviewSave').onclick=()=>$('objSave').click();
+$('reviewUndo').onclick=()=>$('objUndo').click();
+function nextRemedy(){
+  const groups=groupFindings(report?.preflight?.findings||[]);
+  for(const finding of groups){
+    if(finding.severity==='info')continue;
+    const [,caption,action]=remedy(finding,report);
+    if(!action||['target','boxes','icc','objects'].includes(action))continue;
+    $('reviewNext').hidden=false;
+    $('reviewNext').textContent=caption;
+    $('reviewNext').onclick=()=>resolveFinding(finding,action);
+    break;
+  }
+}
+export async function reviewCopy(original,result,label,{archive=true,sheet=false,followTrim=false,entry='corrected.pdf'}={}){
+  if(original!==file||!matchesProfile())return false;
+  const before=report,query=checkedQuery,ticket=++reviewId;
+  const current=()=>ticket===reviewId&&file===original&&report===before&&matchesProfile();
+  reviewBanner(label+' · Nachprüfung läuft','Die bisherige PDF bleibt bis zum Prüfergebnis geöffnet.');
+  try{
+    const pdf=archive?await resultEntry(result,sheet?'imposed.pdf':entry):result;
+    if(!current())return false;
+    if(!pdf.size||pdf.size>100*1024*1024||pdf.type!=='application/pdf')throw Error('Keine gültige Arbeitskopie bis 100 MiB erhalten.');
+    const params=new URLSearchParams(query);
+    if(sheet){params.delete('width');params.delete('height');}
+    const r=await fetch('/api/inspect?'+params,{method:'POST',headers:{'Content-Type':'application/pdf'},body:pdf});
+    if(!r.ok)throw Error((await r.json()).error||'Prüfung fehlgeschlagen.');
+    const after=await r.json();
+    if(!current())return false;
+    if(!after.pages?.length||!after.source_sha256)throw Error('Prüfbericht unvollständig.');
+    if(sheet){
+      reviewBanner('Druckbogen geprüft · '+after.page_count+' Seite(n)',reviewText(null,after)+'. Bogen ohne Nutzen-Zielformat geprüft. Das Quelldokument bleibt geöffnet.');
+      const list=el('details');
+      list.append(el('summary','Bogenbefunde anzeigen'));
+      for(const f of groupFindings(after.preflight?.findings||[]).slice(0,100)){
+        list.append(el('p',(f.page?'S. '+f.page+' · ':'')+lights[f.severity].label+' · '+(issueText[f.code]||f.message)+' × '+f.occurrences,'pf-'+f.severity));
+      }
+      if(groupFindings(after.preflight?.findings||[]).length>100)list.append(el('p','Erste 100 Gruppen angezeigt.'));
+      if(!after.preflight)list.append(el('p',after.pages.reduce((n,p)=>n+p.issues.length,0)+' Geometriehinweise'));
+      $('reviewBody').append(list);
+      return true;
+    }
+    const next=new File([pdf],original.name.replace(/(-Kopie)?\.pdf$/i,'')+'-Kopie.pdf',{type:'application/pdf'});
+    document.dispatchEvent(new CustomEvent('working-copy',{detail:next}));
+    document.dispatchEvent(new CustomEvent('pdf-file-selected',{detail:next}));
+    const ctx=begin();
+    clearImage();
+    file=next;report=after;page=Math.min(page,after.page_count);selectedObject=null;
+    $('filename').textContent=next.name;
+    openTool(null);clearEdit();drawReport();
+    reviewBanner(label+' · erneut geprüft',reviewText(before,after),true);
+    if(followTrim&&report.pages[page-1]?.issues.includes('BLEEDBOX_MISSING'))suggestBleed();else nextRemedy();
+    try{await loadPreview(ctx);}finally{if(ctx.id===version)controls(false);}
+    return file===next;
+  }catch(e){
+    if(current())reviewBanner('Nachprüfung fehlgeschlagen','Bisheriger Stand bleibt geöffnet. '+e.message);
+    return false;
+  }
+}
+
+// Give the operator a direct route to a setting without silently changing it.
+const policyFields={bleedStatus:'bleedWorkingCopy',imposeStatus:'imposeWorkingCopy',objStatus:'objCopy',iccStatus:'pdfWorkingCopy',pcStatus:'pcWorking',actStatus:'actCopy'};
+for(const [id,policy] of Object.entries(policyFields)){
+  const status=$(id),help=el('div',null,'result');
+  help.hidden=true;
+  status.after(help);
+  new MutationObserver(()=>{
+    const msg=status.textContent;
+    help.hidden=true;
+    function suggest(text,caption,run){
+      const button=el('button',caption,'pf-fix');
+      button.type='button';
+      button.onclick=run;
+      help.replaceChildren(el('div',text),button);
+      help.hidden=false;
+    }
+    if(/explicit conformance handling|non-certified working copy/i.test(msg)){
+      suggest('PDF/X-Angaben oder XMP können durch die Änderung ungültig werden. Für eine unzertifizierte Kopie die Option bewusst aktivieren.','Option anzeigen',()=>reveal(policy));
+    }else if(/requested grid does not fit|no complete use fits|no .*fits on sheet/i.test(msg)){
+      if($('imposeMode').value==='grid'&&!$('imposeMode').parentElement.hidden){
+        suggest('Das feste Raster passt nicht auf den Bogen. Automatische Anordnung sucht eine passende Nutzenzahl.','Automatisch anordnen',()=>{
+          choose('imposeMode','auto');choose('imposeRotation','auto');$('imposePlan').click();
+        });
+      }else suggest('Der Nutzen passt mit Abständen und Rändern nicht auf den Bogen.','Bogenformat ändern',()=>reveal('imposePreset'));
+    }else if(/ICC.*(wählen|auswählen|importieren|fehlt)/i.test(msg)&&['iccStatus','pcStatus'].includes(id)){
+      suggest('Quell- und Zielprofile mit dem Druckverfahren abgleichen.','ICC-Profile öffnen',()=>{
+        $('iccDetails').open=true;reveal('iccDestination');
+      });
+    }else if(/(unsupported (page|document) feature|complex transparency|masked or external image|unsupported artwork|complex form)/i.test(msg)){
+      suggest('Die PDF enthält Elemente, die dieser Schritt nicht sicher ändern kann. Eine vereinfachte Druck-PDF aus dem Layout exportieren.','Neue PDF prüfen',()=>$('file').click());
+    }
+  }).observe(status,{childList:true,characterData:true,subtree:true});
+}
+export {resultEntry};

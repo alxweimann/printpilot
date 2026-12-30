@@ -27,10 +27,15 @@ export function remedy(f,report){
       return ['Objektwerte und Überlagerungen prüfen. Den Grenzwert mit der Druckerei abstimmen.','Objekte prüfen','objects'];
     }
     case 'SPOT_COLOR':
+      if(/(?:^|[:/])(cutcontour|stanz(?:e|linie)?|dieline|perfcutcontour)$/i.test(f.family||''))return ['Schneidekontur erkannt. Nur entfernen, wenn sie für diesen Auftrag entfallen soll.','Stanzlinien prüfen','cut'];
       return ['Prüfen, ob ein eigener Farbauszug gewünscht ist. Gleichartige Sonderfarben nur nach Abgleich zusammenführen.','Farbplatten prüfen','objects'];
     case 'FONT_NOT_EMBEDDED':
       return ['Schrift in der Layoutdatei aktivieren und beim PDF-Export einbetten. Bei Lizenzbeschränkungen eine geeignete Ersatzschrift wählen.'];
     case 'LOW_IMAGE_RESOLUTION':
+      if(f.corners_pdf&&f.minimum_ppi>0&&f.ppi?.length===2){
+        const scale=Math.floor(100*Math.min(...f.ppi)/f.minimum_ppi);
+        if(scale>0&&scale<100)return ['Für '+f.minimum_ppi+' ppi das Bild auf höchstens '+scale+' % verkleinern, falls das Layout es erlaubt. Alternativ ein höher aufgelöstes Original einsetzen.','Bild im PDF markieren','image'];
+      }
       return ['Höher aufgelöstes Original einsetzen oder das Bild kleiner platzieren. Hochrechnen erzeugt keine neuen Bilddetails.'];
     case 'TRIMBOX_MISSING':
     case 'TRIMBOX_OUTSIDE_BLEEDBOX':
@@ -52,7 +57,7 @@ export function remedy(f,report){
     case 'GRAPHICS_TRANSPARENCY':
     case 'TRANSPARENCY_GROUP':
     case 'IMAGE_MASK':
-      return ['Transparenzen und Masken im Ausgabe-RIP prüfen. Nur reduzieren, wenn die Druckvorgabe dies verlangt.'];
+      return ['Transparenzen und Masken im Ausgabe-RIP prüfen. Nur reduzieren, wenn die Druckvorgabe dies verlangt.','Farbplatten prüfen','objects'];
     default:
       return f.rule==='geometry'
         ? ['Seitenrahmen mit dem Endformat vergleichen und bei Bedarf aus dem Layout neu exportieren.','Seitenrahmen ansehen','boxes']
@@ -130,4 +135,65 @@ export async function sheetCopy(file,report,missing,size,send){
     source=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
   }
   return {file,source};
+}
+
+// Read only the fixed, single-disk ZIP layout produced by the local PDF service.
+// Never extract paths or load an archive supplied via the file picker.
+export async function resultEntry(blob,entry){
+  const limit=entry==='Stapelbericht.json'?8*1024*1024:100*1024*1024;
+  const fail=()=>{throw Error('Ausgabepaket konnte nicht gelesen werden. Bitte den ZIP-Download prüfen.');};
+  if(blob.size<22||blob.size>200*1024*1024)fail();
+  const footer=new DataView(await blob.slice(-22).arrayBuffer());
+  if(footer.getUint32(0,true)!==0x06054b50||footer.getUint32(4,true)!==0||footer.getUint16(20,true)!==0)fail();
+  const n=footer.getUint16(10,true),offset=footer.getUint32(16,true),length=footer.getUint32(12,true);
+  if(n>100||length>131072||offset+length!==blob.size-22)fail();
+  const dir=new DataView(await blob.slice(offset,offset+length).arrayBuffer());
+  for(let i=0,pos=0;i<n;i++){
+    if(pos+46>length||dir.getUint32(pos,true)!==0x02014b50)fail();
+    const u16=k=>dir.getUint16(pos+k,true),u32=k=>dir.getUint32(pos+k,true);
+    const end=pos+46+u16(28),next=end+u16(30)+u16(32);
+    if(next>length)fail();
+    const name=new TextDecoder().decode(new Uint8Array(dir.buffer,pos+46,u16(28)));
+    if(typeof entry==='string'?name!==entry:!entry.test(name)){pos=next;continue;}
+    const method=u16(10),size=u32(24),start=u32(42);
+    if(u16(8)&1||size>limit||start+30>offset||![0,8].includes(method))fail();
+    const local=new DataView(await blob.slice(start,start+30).arrayBuffer());
+    if(local.getUint32(0,true)!==0x04034b50||local.getUint16(8,true)!==method)fail();
+    const at=start+30+local.getUint16(26,true)+local.getUint16(28,true);
+    if(at+u32(20)>offset)fail();
+    let stream=blob.slice(at,at+u32(20)).stream();
+    if(method===8)stream=stream.pipeThrough(new DecompressionStream('deflate-raw'));
+    const reader=stream.getReader(),chunks=[];
+    let total=0,crc=-1;
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      total+=value.length;
+      if(total>size){await reader.cancel();fail();}
+      for(let j=0;j<value.length;j++)crc=(crc>>>8)^crcTable[(crc^value[j])&255];
+      chunks.push(value);
+    }
+    if(total!==size||(~crc>>>0)!==u32(16))fail();
+    return new Blob(chunks,{type:entry.endsWith('.pdf')?'application/pdf':'application/json'});
+  }
+  fail();
+}
+const crcTable=Uint32Array.from({length:256},(_,c)=>{
+  for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;
+  return c;
+});
+
+export function reviewText(before,after){
+  if(!after.preflight)return 'Seitengeometrie erneut geprüft. Keine Farb- oder Schriftprüfung.';
+  const pf=after.preflight;
+  const count=p=>{
+    const groups=groupFindings(p.findings);
+    return ['error','warning'].map(level=>groups.filter(g=>g.severity===level).length);
+  };
+  const [red,yellow]=count(pf);
+  const old=before?.preflight;
+  const comparable=old&&!old.report_truncated&&!pf.report_truncated&&old.profile===pf.profile;
+  const previous=comparable?count(old):[];
+  const value=(i,n)=>comparable&&previous[i]!==n?previous[i]+' → '+n:n;
+  return (pf.report_truncated?'Bericht unvollständig. ':'')+'Kritisch '+value(0,red)+' · Prüfen '+value(1,yellow);
 }

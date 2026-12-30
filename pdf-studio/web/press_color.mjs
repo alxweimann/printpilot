@@ -1,4 +1,4 @@
-import {currentPDF} from './app.js';
+import {reviewCopy,currentPDF} from './app.js';
 const get=id=>document.getElementById(id), ui=id=>get('pc'+id);
 const hints={
   neutral:'Gerätegrau, gleichkanaliges RGB und CMYK mit gleichen CMY-Werten und 100 % K werden auf K gesetzt.',
@@ -84,7 +84,7 @@ async function run(stage,payload,done){
     const response=await fetch('/api/pdf-color-'+stage+'?'+params,{method:'POST',body:file,headers:{'Content-Type':'application/pdf'}});
     if(!response.ok)throw Error((await response.json()).error);
     const data=await(stage==='plan'?response.json():response.blob());
-    if(rev===version){status('');done(data);}
+    if(rev===version){status('');await done(data);}
   }catch(e){if(rev===version)status(e.message);}
   finally{if(rev===version)ui('Fields').disabled=false;}
 }
@@ -110,7 +110,7 @@ ui('Apply').onclick=()=>{
   if(!draft||!ui('Approve').checked)return;
   run('apply',{...draft,approve:true},blob=>{
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='PrintPilot-Farbkorrektur.zip';
-    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);reset();status('Kopie erstellt. Original bleibt geöffnet.');
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);reset();return reviewCopy(currentPDF().file,blob,'Druckfarben korrigiert');
   });
 };
 ui('Proof').onclick=()=>{

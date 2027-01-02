@@ -107,7 +107,7 @@ function geometryControls(r,action){
   const image=r?.side==='image';
   for(const option of ui('Action').options){
     option.disabled=option.value==='scale'?!available||!r.geometry:
-      option.value==='remove'?!available:option.value==='cut'?!available||!spotStroke(r):!!image;
+      option.value==='remove'?!available:option.value==='cut'?!available||!spotStroke(r):!!image&&!['white','hair','safe'].includes(option.value);
   }
   ui('Size').hidden=action!=='scale';
   ui('Scope').disabled=['layer','scale','remove'].includes(action);

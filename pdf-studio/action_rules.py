@@ -104,14 +104,15 @@ def matches(r,step,pages):
 
 
 def correction(r,step):
+    from mark_rules import white_overprint
     action=step['action']
     color,v=r['color'],r['values']
     if action in ('neutral','mono','limit'):
         from press_color import correction as press_correction
         return {} if r['default_spaces'] else press_correction(r,action,step.get('target'))
-    if action=='hair' and r['width'] is not None and r['width']+1e-7<step['target']:
+    if action=='hair' and not color.startswith('spot:') and r['width'] is not None and r['width']+1e-7<step['target']:
         return {'width':step['target']/r['scale']}
-    if action=='white' and r['overprint'] and v=={'cmyk':[0]*4,'rgb':[1]*3,'gray':[1]}.get(color):
+    if action=='white' and white_overprint(color,v,r['overprint']):
         return {'overprint':False}
     if action in ('overprint','knockout') and r['overprint']!=(action=='overprint'):
         return {'overprint':action=='overprint'}

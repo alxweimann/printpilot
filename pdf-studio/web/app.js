@@ -126,6 +126,25 @@ async function resolveFinding(f,action){
   if(original!==report||(f.page&&page!==f.page)||!matchesProfile())return;
   const settings=report.preflight.settings;
   switch(action){
+    case 'white':
+    case 'hair':
+      openTool('objects');
+      $('objPanel').open=true;
+      if($('objControls').disabled)return;
+      if(action==='hair')choose('objWidth','0.25');
+      choose('objAction',action);
+      choose('objScope','page');
+      $('objAction').dispatchEvent(new Event('input',{bubbles:true}));
+      reveal('objLive');
+      $('objLive').click();
+      break;
+    case 'edge':
+      openTool('bleed');
+      $('bleedDetails').open=true;
+      document.dispatchEvent(new CustomEvent('direct-bleed',{detail:settings.bleed_mm}));
+      reveal('edgeInspect');
+      if($('bleedPages').value==='current')$('edgeInspect').click();
+      break;
     case 'mirror':
     case 'bleed':
       openTool('bleed');
@@ -186,11 +205,16 @@ function drawFindings(target,pf){
   const summary=el('div',null,'pf-summary');
   summary.setAttribute('role','group');
   summary.setAttribute('aria-label','Befunde filtern');
-  const label=el('strong',totals.error?'Vor dem Druck korrigieren':totals.warning?'Bitte vor dem Druck prüfen':'Keine kritischen Befunde gemeldet','pf-label');
+  const label=el('strong',pf.report_truncated?'Bericht unvollständig':totals.error?'Vor dem Druck korrigieren':totals.warning?'Bitte vor dem Druck prüfen':'Keine kritischen Befunde gemeldet','pf-label');
   const filters=el('div',null,'pf-filters');
   summary.append(label,filters);
   target.append(summary);
-  if(pf.report_truncated)target.append(el('div','Berichtsgrenze erreicht. Ergebnis unvollständig.','result'));
+  if(pf.report_truncated){
+    const checks=Object.values(pf.checks);
+    const total=key=>checks.reduce((n,c)=>n+c[key],0);
+    target.prepend(el('div',pf.sampled_pages?'Erfasst · '+total('errors')+' Fehler und '+total('warnings')+' Warnungen. Die Liste zeigt nur einen Teil der Treffer.':'Berichtsgrenze erreicht. Ergebnis unvollständig.','result error'));
+  }
+  if(!pf.sampled_pages)target.prepend(el('div','Für erweiterte Prüfungen bitte PDF-Dienst 8.0 starten und neu verbinden.','result'));
   target.append(el('p','Farbe wählen, um Meldungen zu filtern','small muted'));
   const all=el('button','Alle anzeigen','pf-all');
   all.hidden=true;
@@ -301,7 +325,7 @@ let renderedReport;
 function drawPreflight(){if(report===renderedReport)return;renderedReport=report;const root=$('preflight');root.replaceChildren();
   const target=el('details');
   target.append(el('summary','Prüfumfang und technische Details'));const pf=report?.preflight;if(!pf){root.textContent=report?'Nur Geometrie geprüft.':'Noch keine Datei geprüft.';return;}
-  const rules={geometry:'Geometrie',bleed_box:'Beschnittrahmen',color:'Farben',fonts:'Schriften',image_resolution:'Bildauflösung',transparency:'Transparenz',overprint:'Überdrucken',output_intent:'Output Intent',pdfx:'PDF/X-Konformität',nominal_tac:'Nominaler CMYK-Farbauftrag',ink_coverage:'Gesamtfarbauftrag (RIP)',bleed_artwork:'Bildbeschnitt'};
+  const rules={hairline:'Linienstärke',geometry:'Geometrie',bleed_box:'Beschnittrahmen',color:'Farben',fonts:'Schriften',image_resolution:'Bildauflösung',transparency:'Transparenz',overprint:'Überdrucken',output_intent:'Output Intent',pdfx:'PDF/X-Konformität',nominal_tac:'Nominaler CMYK-Farbauftrag',ink_coverage:'Gesamtfarbauftrag (RIP)',bleed_artwork:'Bildbeschnitt'};
   drawFindings(root,pf);
   root.append(target);
   target.append(el('p',`Bildgrenze: ${pf.settings.image_ppi} ppi · Beschnittrahmen: ${pf.settings.bleed_mm} mm`,'small muted'));

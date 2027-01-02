@@ -1,4 +1,4 @@
-name: PrintPilot Mini 2.1 – protected test code update
+name: PrintPilot Mini 2.1 – protected test code update · PDF 8.0
 on:
   push:
     branches:

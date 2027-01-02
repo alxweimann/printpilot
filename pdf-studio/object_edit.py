@@ -1,3 +1,4 @@
+from mark_rules import MIN_STROKE_PT, stroke_scale, white_overprint
 from local_render import renderer,ghostscript
 """Direct page marks. One selection represents one painted side of one mark."""
 import base64, io, json, math, subprocess, tempfile
@@ -243,10 +244,8 @@ def scan(page, number, path=(), inherited=None, budget=None, images=False):
                     continue
                 scale = width = None
                 if side=='stroke' and not text:
-                    a,b,c,d = state['matrix']
-                    length = math.hypot(a,b)
-                    if length and math.isclose(length,math.hypot(c,d)) and abs(a*c+b*d)<1e-8*length**2:
-                        scale = length*float(page.user_unit)
+                    scale = stroke_scale(state['matrix'], page.user_unit)
+                    if scale:
                         width = state['width']*scale
                     else:
                         skip('Linienbreite bei Verzerrung')
@@ -282,7 +281,7 @@ def plan(source, options, policy='preserve',store=None):
         raise ValueError('Invalid object options')
     action = options.get('action','scan')
     scope = options.get('scope','one')
-    minimum = options.get('minimum',0.25)
+    minimum = options.get('minimum',MIN_STROKE_PT)
     if scope not in ('one','page','all') or not valid(minimum,10) or minimum<0.01:
         raise ValueError('Invalid scope or width')
     rows, skipped = [], {}
@@ -350,9 +349,9 @@ def plan(source, options, policy='preserve',store=None):
         change = {}
         kind, values = r['color'], r['values']
         if auto:
-            if action!='white' and r['width'] is not None and r['width']<minimum:
+            if action!='white' and not kind.startswith('spot:') and r['width'] is not None and r['width']<minimum:
                 change['width'] = minimum/r['scale']
-            if action!='hair' and r['overprint'] and values=={'gray':[1],'rgb':[1,1,1],'cmyk':[0]*4}.get(kind):
+            if action!='hair' and white_overprint(kind, values, r['overprint']):
                 change['overprint'] = False
         else:
             if scope=='one' and r!=anchor:

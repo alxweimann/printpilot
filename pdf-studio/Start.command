@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-echo "PrintPilot PDF Studio 7.7 · lokaler Test"
+echo "PrintPilot PDF Studio 8.0 · lokaler Test"
 if ! command -v python3.12 >/dev/null || ! command -v pdftoppm >/dev/null; then
   echo 'Python 3.12 oder Poppler fehlt. Bitte zuerst die Anleitung LESEN.txt öffnen.'
   exit 1

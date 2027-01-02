@@ -110,3 +110,10 @@ test('bleed preview respects rotation, origin and unit',()=>{
  assert.equal(sizes.Medienformat,'101,6 × 50,8 mm → 152,4 × 101,6 mm');
  assert.equal(sizes.BleedBox,'152,4 × 101,6 mm');
 });
+
+test('preflight 8 routes risky marks to review and distinguishes tagged RGB',()=>{
+ assert.equal(path('WHITE_OVERPRINT'),'white');
+ assert.equal(path('HAIRLINE'),'hair');
+ assert.equal(path('EDGE_INTERRUPTED'),'edge');
+ assert.equal(remedy({page:1,code:'RGB_COLOR',family:'ICCBased/RGB'},report)[2],'icc');
+});

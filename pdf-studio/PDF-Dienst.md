@@ -1,4 +1,4 @@
-# PDF Studio 7.7 in PrintPilot 2.1
+# PDF Studio 8.0 in PrintPilot 2.1
 
 Der geschützte Test-Worker liefert die Oberfläche unter /pdf-studio/ aus.
 Nur der Superadmin hat anfangs Zugriff. In der Modulverwaltung kann er PDF Studio global deaktivieren oder für einzelne Benutzer freigeben. DISPLAY bleibt ausgeschlossen. Cloudflare Access muss das jeweilige Konto ebenfalls zulassen.
@@ -35,3 +35,13 @@ Alten Dienst beenden und dieses Paket in einem eigenen Ordner entpacken. Nach de
 Links „TrimBox“ oder im Befund „TrimBox definieren“ wählen. Entweder den Sichtbereich jeder Seite übernehmen oder ein festes Endformat in mm mittig im Sichtbereich setzen. Bei Druckmarken oder vorhandenem Beschnitt ist der Sichtbereich oft größer als das gewünschte Endformat. Die gestrichelte Vorschau zeigt nur die angezeigte Seite.
 
 „TrimBox in Kopie setzen“ ändert die aktuelle Seite oder auf Wunsch alle Seiten und prüft die Arbeitskopie neu. Die Schaltfläche „Arbeitskopie speichern“ sichert sie als PDF. Unter „Objekte“ kann die Änderung im Sitzungsverlauf rückgängig gemacht werden. Bei unpassenden Rahmen oder nicht unterstützten Dokumentfunktionen wird die Änderung abgebrochen. Die Funktion erzeugt keinen zusätzlichen Beschnitt und skaliert das Motiv nicht.
+
+## Preflight 8.0
+
+Den bisherigen Dienst mit Strg+C beenden und die neue ZIP-Datei vollständig in einen eigenen Ordner entpacken. Windows nutzt Start.cmd, macOS Start.command. Bei fehlendem Ausführungsrecht im Terminal in den entpackten Ordner wechseln und bash Start.command ausführen. Die geschützte Testseite unter https://printpilot-mini-v21-test.alex-weimann.workers.dev/pdf-studio/ neu laden und mit dem neuen Code verbinden.
+
+Zum Ausprobieren die beigelegte Testdruck-8.pdf im Profil Offsetdruck öffnen. Die Beispieldatei enthält absichtlich mehrere Probleme. „Weiß steht auf Überdrucken“ öffnen und „Weiß aussparen · Vorschau“ wählen. Vor dem Bestätigen die Änderungsliste lesen. Die normale Bildschirmvorschau simuliert Überdruck nicht zuverlässig. Die Separationen zusätzlich kontrollieren. Erst nach Bestätigung „Anwenden und erneut prüfen“ wählen. Die Haarlinie bleibt bis zu ihrer eigenen Korrektur sichtbar. Der Korrekturvorschlag betrifft alle unterstützten Treffer der aktuellen Seite. Der Haarlinienvorschlag setzt 0,25 pt und überspringt Sonderfarbkonturen. Das Original bleibt erhalten.
+
+Die Randprüfung nimmt Stichproben auf bis zu 32 geeigneten Seiten mit definiertem Endformat und ausreichender BleedBox. Weitere Seiten meldet der Bericht. Helle Motive, weiße Ränder oder sehr schmale Details von Hand prüfen. „Rand ansehen“ öffnet die gesonderte Prüfung. Ein absichtlich weißer Rand braucht keine automatische Spiegelung.
+
+Bei eingestelltem Farbauftragslimit prüft der Dienst zusätzlich einfache 8-Bit-DeviceCMYK-Bilder ohne Maske und abweichendes Decoding, unkomprimiert oder Flate, bis insgesamt 16 Millionen Bildpixel. Der Wert beschreibt die Eingangsdaten. Die gerenderte Gesamtflächendeckung und die PDF/X-Konformität bleiben separat zu prüfen. ICC-RGB wird anhand der Profilkennzeichnung erkannt. Komplexe Objekte können außerhalb der Bearbeitungsfunktionen liegen. Technische Konturen und Farben vor der Ausgabe kontrollieren.

@@ -68,7 +68,7 @@ def make_connector(port=8766):
 
 def main():
     with make_connector() as server:
-        print('PrintPilot 2.1 · PDF Studio 7.7', ORIGIN + '/pdf-studio/', flush=True)
+        print('PrintPilot 2.1 · PDF Studio 8.0', ORIGIN + '/pdf-studio/', flush=True)
         print('Verbindungscode für diesen Rechner:', server.token, flush=True)
         print('Fenster geöffnet lassen. Zum Beenden Strg+C drücken.', flush=True)
         webbrowser.open(ORIGIN + '/pdf-studio/')

@@ -10,6 +10,18 @@ export function remedy(f,report){
   const page=report.pages[f.page-1];
   const formatSuggested=report.correction_plan?.actions.some(a=>a.page===f.page);
   switch(f.code){
+    case 'WHITE_OVERPRINT':
+      return ['Weiß kann verschwinden. Alle unterstützten weißen Überdruckobjekte dieser Seite vor dem Aussparen vergleichen.','Weiß aussparen · Vorschau','white'];
+    case 'HAIRLINE':
+      return ['Alle unterstützten dünnen Prozessfarblinien dieser Seite auf 0,25 pt verstärken. Sonderfarben bleiben unverändert.','Linien verstärken · Vorschau','hair'];
+    case 'EDGE_INTERRUPTED':
+      return [f.interrupted+' von '+f.samples+' Randproben brechen ab. Prüfe, ob das Motiv bis in den Beschnitt reichen soll.','Rand ansehen','edge'];
+    case 'EDGE_INCOMPLETE':
+      return ['Offene Seiten '+f.remaining.slice(0,12).join(', ')+(f.remaining.length>12?' …':'')+'. Seiten im Beschnittwerkzeug einzeln prüfen.','Beschnitt öffnen','bleed'];
+    case 'PARTIAL_CONTENT': {
+      const names={image_resolution:'Bildauflösung',hairline:'Linienstärke',color:'Farbe',fonts:'Schrift',overprint:'Überdruck',transparency:'Transparenz',nominal_tac:'Farbauftrag'};
+      return ['Nur teilweise geprüft · '+f.rules.map(r=>names[r]||r).join(', ')+'. Vor der Ausgabe separat kontrollieren.'];
+    }
     case 'BLEED_BOX_TOO_SMALL':
     case 'BLEEDBOX_MISSING': {
       if(page?.boxes?.TrimBox?.source!=='defined')return ['Zuerst das Endformat festlegen, dann Beschnitt hinzufügen.','TrimBox definieren','define'];
@@ -20,7 +32,10 @@ export function remedy(f,report){
     case 'ICC_OUTPUT_INTENT_MISSING':
       return ['Druckbedingung klären. Nur das tatsächlich passende CMYK-Profil zuweisen. Die Farbwerte bleiben gleich.','Output Intent zuweisen …','intent'];
     case 'RGB_COLOR':
+      if(f.family?.includes('ICCBased/RGB'))return ['Das Objekt hat ein eigenes RGB-Profil. Druckbedingung und Konvertierung im Layout oder RIP prüfen.','ICC-Profile ansehen','icc'];
       return ['RGB-Quelle und CMYK-Ziel passend zum Druckverfahren wählen. Der Plan betrifft unterstützte RGB-Objekte im gesamten Dokument.','CMYK-Konvertierung planen','rgb'];
+    case 'IMAGE_TAC_HIGH':
+      return ['Bis zu '+f.percent.toLocaleString('de-DE')+' % im Bild vor der Ausgabe. Separationen prüfen und bei Bedarf das Originalbild anpassen.','Farbplatten prüfen','objects'];
     case 'NOMINAL_TAC_HIGH': {
       const value=settings.tac_limit;
       if(value>=100&&value<=400)return ['CMY für Text und Vektoren auf dieser Seite reduzieren, K erhalten. Ziel '+value+' %. Farbwirkung in der Vorschau prüfen.','Farbauftrag begrenzen …','limit'];
@@ -68,8 +83,8 @@ export function remedy(f,report){
 export function groupFindings(findings){
   const groups=new Map();
   for(const finding of findings){
-    const {severity,page,code,message,font,family,ppi}=finding;
-    const key=JSON.stringify([severity,page,code,message,font,family,ppi]);
+    const {severity,page,code,message,font,family,ppi,percent}=finding;
+    const key=JSON.stringify([severity,page,code,message,font,family,ppi,percent]);
     if(groups.has(key))groups.get(key).occurrences++;
     else groups.set(key,{...finding,occurrences:1});
   }
@@ -192,7 +207,7 @@ export function reviewText(before,after){
   };
   const [red,yellow]=count(pf);
   const old=before?.preflight;
-  const comparable=old&&!old.report_truncated&&!pf.report_truncated&&old.profile===pf.profile;
+  const comparable=old&&!old.report_truncated&&!pf.report_truncated&&old.profile===pf.profile&&JSON.stringify(old.settings)===JSON.stringify(pf.settings);
   const previous=comparable?count(old):[];
   const value=(i,n)=>comparable&&previous[i]!==n?previous[i]+' → '+n:n;
   return (pf.report_truncated?'Bericht unvollständig. ':'')+'Kritisch '+value(0,red)+' · Prüfen '+value(1,yellow);
@@ -216,6 +231,8 @@ export function operatorTasks(groups){
 }
 export function taskTitle(f){
   const title={
+    HAIRLINE:'Haarlinie unter 0,25 pt',
+    WHITE_OVERPRINT:'Weiß steht auf Überdrucken',
     TRIMBOX_MISSING:'Endformat fehlt',
     BLEEDBOX_MISSING:'Beschnitt ist nicht definiert',
     BLEED_BOX_TOO_SMALL:'Beschnitt ist zu klein',
@@ -237,7 +254,7 @@ const decimal=new Intl.NumberFormat('de-DE',{maximumFractionDigits:2});
 const mm=v=>decimal.format(Math.abs(Number(v))<.005?0:v);
 const dimensions=size=>size.map(mm).join(' × ')+' mm';
 const compact=list=>list.slice(0,2).join(' · ')+(list.length>2?' +'+(list.length-2):'');
-const inkNames={DeviceRGB:'RGB',DeviceCMYK:'CMYK',DeviceGray:'Grau',unknown:'Unbekannt'};
+const inkNames={'ICCBased/RGB':'ICC · RGB','ICCBased/Lab':'ICC · Lab',DeviceRGB:'RGB',DeviceCMYK:'CMYK',DeviceGray:'Grau',unknown:'Unbekannt'};
 function inkName(f){
   if(f.startsWith('Separation:'))return f.slice(11).replace(/^\//,'');
   if(f.startsWith('Indexed/'))return 'Indiziert · '+inkName(f.slice(8));
@@ -285,6 +302,7 @@ export function documentFacts(report,page){
   rows.push(['Schriften',fonts.size?fontSummary.join(' · '):'Keine erkannt',!!(missing||unknown)]);
   const names=[...fonts].sort((a,b)=>b[1]-a[1]);
   if(names.length)details.push(['Schriftnamen',names.map(([n,s])=>n.replace(/^\//,'')+' · '+['eingebettet','ungeklärt','nicht eingebettet'][s]).join('\n')]);
+  if(pf.sampled_pages?.length)rows.push(['Randproben',pf.sampled_pages.includes(page)?'Auf dieser Seite geprüft':'Diese Seite ohne Stichprobe']);
   const min=pf.images.reduce((v,i)=>Math.min(v,...i.ppi),Infinity);
   rows.push(['Bilder',pf.images.length?pf.images.length+' · min. '+mm(min)+' ppi':'Keine erkannt',pf.findings.some(f=>f.code==='LOW_IMAGE_RESOLUTION')]);
   const profiles=pf.output_intents.filter(i=>i.icc_present).map(i=>(i.icc?.description||i.identifier||'ICC-Profil')+(i.icc_status==='parsed'?'':' (ungeprüft)'));
@@ -293,7 +311,7 @@ export function documentFacts(report,page){
   details.push(['PDF/X',pf.pdfx_declared?String(pf.pdfx_declared)+' · ungeprüft':'Keine Deklaration erkannt']);
   if(pf.findings.some(f=>f.code==='OVERPRINT_ENABLED'))details.push(['Überdrucken','Erkannt']);
   if(pf.findings.some(f=>f.rule==='transparency'))details.push(['Transparenz','Erkannt']);
-  return {header,pageRows,rows,details,scope:'Dokument · PDF '+report.pdf_version+(pf.report_truncated?' · Bericht gekürzt':' · Teilprüfung')};
+  return {header,pageRows,rows,details,scope:'Dokument · PDF '+String(report.pdf_version).replace(/^%PDF-/,'')+(pf.report_truncated?' · Bericht gekürzt':' · Teilprüfung')};
 }
 
 export function bleedSizes(a){

@@ -155,6 +155,6 @@ def inspect_pdf(path, target_mm=None, tolerance_mm="0.25", profile=None, profile
                   "correction_plan": make_plan(pages, source_hash.hexdigest())}
         if profile is not None:
             from preflight import run_preflight
-            report["preflight"] = run_preflight(reader, pages, profile, profile_settings)
+            report["preflight"] = run_preflight(reader, pages, profile, profile_settings, source=path)
             report["scope"] = "partial_preflight"
         return report

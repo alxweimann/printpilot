@@ -8,19 +8,19 @@ from inspection import inspect_pdf
 SIDES=['links','oben','rechts','unten']
 
 
-def check(source,margins,safety=3,pages=None,per_page=None):
+def check(source,margins,safety=3,pages=None,per_page=None,*,geometry=None):
     import pymupdf as mu
     if type(safety) not in (int,float) or not 0<=safety<=30:
         raise ValueError('Sicherheitsabstand 0 bis 30 mm')
-    report=inspect_pdf(source)
-    reader=PdfReader(source,strict=True)
+    report=geometry if geometry is not None else inspect_pdf(source)
+    reader=PdfReader(source,strict=True) if geometry is None else None
     results=[]
     default=valid_margins(margins)
     if pages is not None and (not isinstance(pages,list) or not pages or
-            any(type(n)!=int or not 1<=n<=len(reader.pages) for n in pages) or len(set(pages))!=len(pages)):
+            any(type(n)!=int or not 1<=n<=len(report['pages']) for n in pages) or len(set(pages))!=len(pages)):
         raise ValueError('Seitenauswahl ungültig')
     with mu.open(str(source)) as doc:
-        for n in pages if pages is not None else range(1,len(reader.pages)+1):
+        for n in pages if pages is not None else range(1,len(report['pages'])+1):
             geo=report['pages'][n-1]
             boxes=geo.get('boxes',{})
             row=dict(page=n)
@@ -32,10 +32,11 @@ def check(source,margins,safety=3,pages=None,per_page=None):
             trim=rect(boxes['TrimBox']['coordinates_pdf'])
             explicit=boxes['BleedBox']['source']=='defined'
             protected=rect(boxes['BleedBox']['coordinates_pdf']) if explicit else trim
-            original=reader.pages[n-1]
             unit=Decimal(geo['user_unit'])
-            row.update(declared=explicit,background=background(original,trim),
-                       marks=bool(marks(original,trim,protected,unit)))
+            if reader is not None:
+                original=reader.pages[n-1]
+                row.update(declared=explicit,background=background(original,trim),
+                           marks=bool(marks(original,trim,protected,unit)))
             page=doc[n-1]
             page.set_rotation(0)
             crop=rect(boxes['CropBox']['coordinates_pdf'])
@@ -44,7 +45,7 @@ def check(source,margins,safety=3,pages=None,per_page=None):
             mm=25.4/72
             bounds=mu.Rect(x0,y0,x1,y1)
             findings=[]
-            for kind,coords in page.get_bboxlog():
+            for kind,coords in (page.get_bboxlog() if safety else ()):
                 if kind not in ('fill-text','stroke-text','fill-image','fill-path','stroke-path'):
                     continue
                 box=mu.Rect(coords)

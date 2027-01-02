@@ -5,7 +5,7 @@ set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
 set "PYTHONPATH="
 set "PYTHONHOME="
-echo PrintPilot PDF Studio 7.7 - lokaler Windows-Test
+echo PrintPilot PDF Studio 8.0 - lokaler Windows-Test
 if exist ".venv\Scripts\python.exe" goto packages
 py -3.12 -c "import struct; assert struct.calcsize('P')==8" >nul 2>&1
 if errorlevel 1 goto fallback

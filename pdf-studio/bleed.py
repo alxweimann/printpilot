@@ -45,12 +45,13 @@ def mirrors(inner,outer):
 def check_artwork(owner,reader,form=False,active=frozenset(),depth=0,reserved_name=True):
     if depth>8 or id(owner) in active or '/Group' in owner:raise ValueError('complex transparency group or form recursion')
     resources=res(owner);spaces=mapping(resources,'/ColorSpace')
-    if '/Pattern' in resources or '/Shading' in resources or '/ExtGState' in resources:raise ValueError('pattern, shading or graphics-state resources require separate verification')
+    if '/Pattern' in resources or '/Shading' in resources:raise ValueError('pattern, shading or graphics-state resources require separate verification')
     if reserved_name and '/PPBleedOriginal' in mapping(resources,'/XObject'):raise ValueError('reserved bleed resource name exists')
     content=ContentStream(owner,reader) if form else owner.get_contents();ops=content.operations if content is not None else []
     if not ops or len(ops)>200000:raise ValueError('blank or excessive content operations')
     stack=0;in_text=False
     for operands,op in ops:
+        if op==b'gs':raise ValueError('Verwendeter Grafikzustand erfordert eine gesonderte Prüfung.')
         if op not in OPS:raise ValueError('unsupported artwork operator '+op.decode(errors='replace'))
         if op==b'q':stack+=1
         elif op==b'Q':
